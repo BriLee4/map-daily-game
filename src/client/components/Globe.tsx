@@ -77,7 +77,8 @@ function baseStyle(countries: CountryCollection, decorative = false): StyleSpeci
       "atmosphere-blend": ["interpolate", ["linear"], ["zoom"], 0, 1, 5, 1, 7, 0],
       },
     sources: {
-      countries: { type: "geojson", data: countries as unknown as GeoJSON.FeatureCollection },
+      // promoteId lets the quiz hover use feature-state, which restyles one country without a style reload
+      countries: { type: "geojson", data: countries as unknown as GeoJSON.FeatureCollection, promoteId: "id" },
       heat: { type: "geojson", data: EMPTY },
       pin: { type: "geojson", data: EMPTY },
       results: { type: "geojson", data: EMPTY },
@@ -85,13 +86,15 @@ function baseStyle(countries: CountryCollection, decorative = false): StyleSpeci
     layers: [
       { id: "ocean", type: "background", paint: { "background-color": cssVar("--ocean", "#1d4e89") } },
       { id: "land", type: "fill", source: "countries", paint: { "fill-color": cssVar("--land", "#e9e4d4") } },
-      // quiz mode: hover, selection and right/wrong feedback (filters are set from props)
+      // quiz mode: hover (feature-state), selection and right/wrong feedback (filters set from props)
       {
         id: "hover-fill",
         type: "fill",
         source: "countries",
-        filter: ["==", ["get", "id"], ""],
-        paint: { "fill-color": cssVar("--mustard", "#F6C94F"), "fill-opacity": 0.75 },
+        paint: {
+          "fill-color": cssVar("--accent", "#DE4A2C"),
+          "fill-opacity": ["case", ["boolean", ["feature-state", "hover"], false], 0.4, 0],
+        },
       },
       {
         id: "selected-fill",
@@ -105,7 +108,7 @@ function baseStyle(countries: CountryCollection, decorative = false): StyleSpeci
         type: "fill",
         source: "countries",
         filter: ["==", ["get", "id"], ""],
-        paint: { "fill-color": cssVar("--muted", "#6E5A42"), "fill-opacity": 0.8 },
+        paint: { "fill-color": cssVar("--wrong", "#D62828"), "fill-opacity": 0.9 },
       },
       {
         id: "correct-fill",
@@ -122,6 +125,24 @@ function baseStyle(countries: CountryCollection, decorative = false): StyleSpeci
         paint: { "fill-color": cssVar("--answer", "#22c55e"), "fill-opacity": 0.85 },
       },
       { id: "borders", type: "line", source: "countries", paint: { "line-color": cssVar("--border", "#9a917a"), "line-width": 0.6 } },
+      {
+        // thick ink border around the hovered country, and around a picked / right / wrong one
+        id: "hover-outline",
+        type: "line",
+        source: "countries",
+        paint: {
+          "line-color": cssVar("--text", "#33251A"),
+          "line-width": 3,
+          "line-opacity": ["case", ["boolean", ["feature-state", "hover"], false], 1, 0],
+        },
+      },
+      {
+        id: "pick-outline",
+        type: "line",
+        source: "countries",
+        filter: ["==", ["get", "id"], ""],
+        paint: { "line-color": cssVar("--text", "#33251A"), "line-width": 3 },
+      },
       {
         id: "answer-outline",
         type: "line",
@@ -226,6 +247,7 @@ export function Globe({
   pickRef.current = onPick;
   const pickCountryRef = useRef(onPickCountry);
   pickCountryRef.current = onPickCountry;
+  const setHoverRef = useRef<(id: string) => void>(() => {});
 
   useEffect(() => {
     let disposed = false;
@@ -263,12 +285,14 @@ export function Globe({
       let hovered = "";
       const setHover = (id: string) => {
         if (id === hovered) return;
+        if (hovered) m.setFeatureState({ source: "countries", id: hovered }, { hover: false });
+        if (id) m.setFeatureState({ source: "countries", id }, { hover: true });
         hovered = id;
-        m.setFilter("hover-fill", ["==", ["get", "id"], id]);
         if (pickCountryRef.current) m.getCanvas().style.cursor = id ? "pointer" : "";
       };
+      setHoverRef.current = setHover;
       m.on("mousemove", (e) => {
-        if (!pickCountryRef.current || !m.isStyleLoaded()) return setHover("");
+        if (!pickCountryRef.current) return setHover("");
         const back = m.project(e.lngLat);
         setHover(Math.hypot(back.x - e.point.x, back.y - e.point.y) > 4 ? "" : countryAt(m, e.point));
       });
@@ -293,7 +317,7 @@ export function Globe({
     const map = mapRef.current;
     if (!ready || !map) return;
     map.getCanvas().style.cursor = onPick ? "crosshair" : "";
-    if (!onPickCountry) map.setFilter("hover-fill", ["==", ["get", "id"], ""]);
+    if (!onPickCountry) setHoverRef.current("");
   }, [ready, onPick, onPickCountry]);
 
   useEffect(() => {
@@ -302,6 +326,8 @@ export function Globe({
     map.setFilter("selected-fill", ["==", ["get", "id"], selectedId ?? ""]);
     map.setFilter("correct-fill", ["==", ["get", "id"], correctId ?? ""]);
     map.setFilter("wrong-fill", ["==", ["get", "id"], wrongId ?? ""]);
+    const outlined = [selectedId, correctId, wrongId].filter((x): x is string => !!x);
+    map.setFilter("pick-outline", ["in", ["get", "id"], ["literal", outlined]]);
   }, [ready, selectedId, correctId, wrongId]);
 
   useEffect(() => {

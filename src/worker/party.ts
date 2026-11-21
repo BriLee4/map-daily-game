@@ -5,6 +5,7 @@ import {
   AVATARS,
   DEFAULT_AVATAR,
   LIMITS,
+  type AwayReason,
   type ClientMessage,
   type GameSettings,
   type Phase,
@@ -45,6 +46,8 @@ interface Player {
   rounds: Record<number, PlayerRound>;
   /** quiz format: this student's own run through the countries */
   quiz?: PlayerQuiz;
+  /** lockdown quizzes: times the student left the quiz; `since` is set while they are away */
+  away?: { count: number; since: number | null; reasons: AwayReason[] };
 }
 
 interface PlayerQuiz {
@@ -388,7 +391,7 @@ export class Party extends DurableObject<Env> {
       this.env.DB.prepare(`DELETE FROM game_players WHERE game_id = ?`).bind(s.gameId),
       ...board.map(({ player, score, rank }) =>
         this.env.DB.prepare(
-          `INSERT INTO game_players (game_id, rank, player_name, total_score, round_scores) VALUES (?, ?, ?, ?, ?)`,
+          `INSERT INTO game_players (game_id, rank, player_name, total_score, round_scores, away_count) VALUES (?, ?, ?, ?, ?, ?)`,
         ).bind(
           s.gameId, rank, player.name, score,
           JSON.stringify(Array.from({ length: rounds }, (_, i) => {
@@ -399,6 +402,7 @@ export class Party extends DurableObject<Env> {
             const r = player.rounds[i];
             return r && r.score !== undefined ? { score: r.score, km: r.km } : null;
           })),
+          player.away?.count ?? 0,
         ),
       ),
     ];
@@ -445,6 +449,25 @@ export class Party extends DurableObject<Env> {
       p.quiz!.answers[idx] = { pickedId, correct, ms, score: quizScore(correct, ms, this.quizLimitMs()) };
       await this.save();
       this.broadcast(); // the teacher's progress board and the leaderboard change
+      return;
+    }
+
+    if (msg.t === "away" || msg.t === "back") {
+      // Only counted while the student is mid-quiz; leaving after finishing is fine.
+      if (!s.settings.lockdown || s.phase !== "quiz" || !p.quiz || p.quiz.pos >= p.quiz.order.length) return;
+      const a = (p.away ??= { count: 0, since: null, reasons: [] });
+      if (msg.t === "away") {
+        if (a.since !== null) return;
+        a.count++;
+        a.since = Date.now();
+        const reason: AwayReason = msg.reason === "tab" || msg.reason === "fullscreen" ? msg.reason : "focus";
+        if (a.reasons.length < 50) a.reasons.push(reason);
+      } else {
+        if (a.since === null) return;
+        a.since = null;
+      }
+      await this.save();
+      this.broadcast();
       return;
     }
 
@@ -576,6 +599,7 @@ export class Party extends DurableObject<Env> {
       connected: connected.has(p.key),
       answered: !!p.rounds[ri],
       locked: !!p.rounds[ri]?.locked,
+      ...(p.away && { away: { count: p.away.count, now: p.away.since !== null && connected.has(p.key) } }),
       ...(p.quiz && {
         progress: {
           done: Object.keys(p.quiz.answers).length,
@@ -603,6 +627,7 @@ export class Party extends DurableObject<Env> {
     return {
       code: s.code,
       format: this.format(),
+      lockdown: !!s.settings.lockdown,
       phase: s.phase,
       locked: s.locked,
       roundIndex: ri,
@@ -631,6 +656,7 @@ export class Party extends DurableObject<Env> {
       last: revealed && r && r.score !== undefined ? { km: r.km!, score: r.score, nearest: r.nearest! } : null,
       rank,
       quiz: this.youQuiz(p),
+      awayCount: p.away?.count ?? 0,
     };
   }
 

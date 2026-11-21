@@ -202,7 +202,7 @@ async function createSet(request: Request, env: Env, email: string): Promise<Res
 }
 
 async function createGame(request: Request, env: Env, email: string): Promise<Response> {
-  const body = await readJson<{ mode?: string; format?: unknown; countryIds?: unknown; rounds?: unknown; timerSeconds?: unknown; label?: unknown }>(request);
+  const body = await readJson<{ mode?: string; format?: unknown; lockdown?: unknown; countryIds?: unknown; rounds?: unknown; timerSeconds?: unknown; label?: unknown }>(request);
   if (body instanceof Response) return body;
   const format = body.format ?? "live";
   if (format !== "live" && format !== "quiz") return err("format must be 'live' or 'quiz'");
@@ -224,7 +224,7 @@ async function createGame(request: Request, env: Env, email: string): Promise<Re
     return err("mode must be 'random' or 'custom'");
   }
 
-  const settings: GameSettings = { format, mode: body.mode, countryIds, timerSeconds };
+  const settings: GameSettings = { format, mode: body.mode, countryIds, timerSeconds, lockdown: format === "quiz" && body.lockdown === true };
   const countries = countryIds.map((id) => {
     const f = BY_ID.get(id)!;
     return { id, name: f.properties.name, geometry: f.geometry };
@@ -245,8 +245,8 @@ async function gameDetail(env: Env, email: string, id: string, csv: boolean): Pr
   }>();
   if (!game) return err("Not found", 404);
   const { results: players } = await env.DB.prepare(
-    `SELECT rank, player_name, total_score, round_scores FROM game_players WHERE game_id = ? ORDER BY rank, player_name`,
-  ).bind(id).all<{ rank: number; player_name: string; total_score: number; round_scores: string }>();
+    `SELECT rank, player_name, total_score, round_scores, away_count FROM game_players WHERE game_id = ? ORDER BY rank, player_name`,
+  ).bind(id).all<{ rank: number; player_name: string; total_score: number; round_scores: string; away_count: number }>();
   const countryNames = (JSON.parse(game.country_ids) as string[]).map((c) => BY_ID.get(c)?.properties.name ?? c);
 
   if (!csv) return json({ game: { ...game, countries: countryNames }, players });
@@ -258,14 +258,14 @@ async function gameDetail(env: Env, email: string, id: string, csv: boolean): Pr
   };
   const quiz = game.format === "quiz";
   const header = quiz
-    ? ["Rank", "Nickname", "Total", "Correct", ...countryNames.flatMap((n) => [`${n} correct`, `${n} seconds`, `${n} score`])]
+    ? ["Rank", "Nickname", "Total", "Correct", "Times left quiz", ...countryNames.flatMap((n) => [`${n} correct`, `${n} seconds`, `${n} score`])]
     : ["Rank", "Nickname", "Total", ...countryNames.flatMap((n, i) => [`R${i + 1} ${n} score`, `R${i + 1} km`])];
   const lines = [header.map(q).join(",")];
   for (const p of players) {
     if (quiz) {
       const rounds = JSON.parse(p.round_scores) as ({ score: number; correct: boolean; seconds: number } | null)[];
       const right = rounds.filter((r) => r?.correct).length;
-      lines.push([p.rank, p.player_name, p.total_score, right,
+      lines.push([p.rank, p.player_name, p.total_score, right, p.away_count,
         ...rounds.flatMap((r): (string | number)[] => (r ? [r.correct ? "yes" : "no", r.seconds, r.score] : ["", "", ""]))].map(q).join(","));
       continue;
     }

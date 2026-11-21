@@ -393,3 +393,18 @@ input, select { border: 3px solid var(--text); border-radius: 0; background: var
   .quiz-progress .bar { grid-column: 1 / -1; grid-row: 2; }
   .quiz-progress .correct { display: none; }
 }
+
+/* ---------- quiz lockdown ---------- */
+.lockdown-toggle { align-items: flex-start; font-weight: 700; }
+.lockdown-toggle input { margin-top: 0.3em; }
+.lockdown-toggle .muted { font-weight: 400; }
+.lockdown-lobby { display: grid; gap: 10px; justify-items: center; max-width: 36ch; padding: 12px 14px; border: 3px solid var(--text); background: var(--tag); }
+.lockdown-lobby p { margin: 0; }
+.lockdown-gate { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; padding: 16px; background: rgba(51, 37, 26, 0.7); }
+.lockdown-gate .card { width: min(100%, 420px); display: grid; gap: 12px; text-align: center; }
+.lockdown-gate h2, .lockdown-gate p { margin: 0; }
+.away-flag { margin-left: 0.5em; padding: 0.05em 0.45em; font-size: 0.8em; font-weight: 800; color: var(--warn); border: 2px solid var(--warn); white-space: nowrap; }
+.away-flag.now { color: #fff; background: var(--warn); animation: away-pulse 1.2s ease-in-out infinite; }
+.away-now-count { color: var(--warn); font-size: 1rem; }
+@keyframes away-pulse { 50% { opacity: 0.55; } }
+@media (prefers-reduced-motion: reduce) { .away-flag.now { animation: none; } }

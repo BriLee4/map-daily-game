@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { YouState } from "../../shared/protocol";
 import { ConnBadge, fmt, ordinal, Timer } from "../components/bits";
 import { Globe } from "../components/Globe";
+import { enterFullscreen, useLockdown } from "../lib/lockdown";
 import { useCountdown, type PartyConn } from "../lib/useParty";
 
 /**
@@ -9,9 +10,10 @@ import { useCountdown, type PartyConn } from "../lib/useParty";
  * Countries light up under the cursor; click one, then submit. Only the right country scores,
  * and answering faster scores more.
  */
-export function QuizPlay({ conn, you }: { conn: PartyConn; you: YouState }) {
+export function QuizPlay({ conn, you, lockdown }: { conn: PartyConn; you: YouState; lockdown: boolean }) {
   const { send } = conn;
   const quiz = you.quiz;
+  const { needsFullscreen } = useLockdown(lockdown && !!quiz && !quiz.done, send, conn.status === "open");
   const question = quiz?.question ?? null;
   const feedback = quiz?.feedback ?? null;
   const seconds = useCountdown(question?.endsAt ?? null, conn.clockOffset);
@@ -60,6 +62,21 @@ export function QuizPlay({ conn, you }: { conn: PartyConn; you: YouState }) {
   return (
     <div className="play">
       <ConnBadge status={conn.status} />
+      {needsFullscreen && (
+        <div className="lockdown-gate" role="dialog" aria-modal="true" aria-labelledby="lockdown-title">
+          <div className="card">
+            <h2 id="lockdown-title">{you.awayCount > 0 ? "You left the quiz" : "This quiz runs full screen"}</h2>
+            <p>
+              {you.awayCount > 0
+                ? "Your teacher can see each time you leave. Your timer is still running."
+                : "Leaving full screen or switching tabs is shown to your teacher."}
+            </p>
+            <button className="btn btn-primary btn-lg" onClick={enterFullscreen} autoFocus>
+              {you.awayCount > 0 ? "Back to the quiz" : "Go full screen"}
+            </button>
+          </div>
+        </div>
+      )}
       <header className="play-bar">
         <div className="round">Question {quiz.index + 1}/{quiz.total}</div>
         <div className="prompt">

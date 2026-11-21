@@ -14,6 +14,11 @@ export interface GameSettings {
   /** missing on games created before quiz mode existed (= "live") */
   format?: GameFormat;
   mode: "random" | "custom";
+  /**
+   * Quiz format only: students are asked to work full screen, and every time one leaves the quiz
+   * (switches tab or app, minimises, exits full screen) it is flagged on the teacher's board.
+   */
+  lockdown?: boolean;
   /** ISO-ish country ids (Natural Earth ADM0_A3), one per round, in order */
   countryIds: string[];
   timerSeconds: number;
@@ -47,6 +52,8 @@ export interface PublicPlayer {
   locked: boolean;
   /** quiz format only: questions answered and how many were right */
   progress?: { done: number; correct: number };
+  /** lockdown quizzes: times this student left the quiz, and whether they are away right now */
+  away?: { count: number; now: boolean };
 }
 
 export interface RoundResult {
@@ -61,6 +68,8 @@ export interface RoundResult {
 export interface PublicState {
   code: string;
   format: GameFormat;
+  /** quiz lockdown is on (see GameSettings.lockdown) */
+  lockdown: boolean;
   phase: Phase;
   locked: boolean;
   roundIndex: number; // 0-based; -1 in lobby
@@ -95,6 +104,8 @@ export interface YouState {
   rank: number;
   /** quiz format, once the quiz has started */
   quiz: YouQuiz | null;
+  /** lockdown quizzes: times you left the quiz (your teacher sees this too) */
+  awayCount: number;
 }
 
 export interface QuizAnswer {
@@ -121,6 +132,8 @@ export interface YouQuiz {
   history: (QuizAnswer & { name: string })[];
 }
 
+export type AwayReason = "tab" | "focus" | "fullscreen";
+
 // ---- client -> server ----
 export type ClientMessage =
   | { t: "join"; name: string; avatar?: string }
@@ -129,6 +142,9 @@ export type ClientMessage =
   // quiz format
   | { t: "quizAnswer"; countryId: string | null }
   | { t: "quizNext" }
+  /** lockdown quizzes: the student left the quiz (tab hidden, window lost focus, left full screen) / came back */
+  | { t: "away"; reason: AwayReason }
+  | { t: "back" }
   // host only
   | { t: "start" }
   | { t: "endRound" }

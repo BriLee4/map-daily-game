@@ -70,7 +70,7 @@ export function HostParty({ code }: { code: string }) {
           </ul>
           <p className="muted">
             {state.format === "quiz"
-              ? `Quiz · ${state.totalRounds} countries · ${state.timerSeconds}s each · students go at their own pace`
+              ? `Quiz · ${state.totalRounds} countries · ${state.timerSeconds}s each · students go at their own pace${state.lockdown ? " · lockdown on" : ""}`
               : `${state.totalRounds} rounds · ${state.timerSeconds}s each`}
           </p>
           <button className="btn btn-primary btn-xl" onClick={() => send({ t: "start" })} disabled={state.players.length === 0}>
@@ -173,11 +173,12 @@ function QuizBoard({ state, code, status, onEnd }: { state: PublicState; code: s
   const total = state.totalRounds;
   const finished = state.players.filter((p) => (p.progress?.done ?? 0) >= total).length;
   const allDone = state.players.length > 0 && finished === state.players.length;
+  const awayNow = state.players.filter((p) => p.away?.now).length;
   return (
     <div className="host-quiz">
       <ConnBadge status={status} />
       <header className="host-bar">
-        <div className="round">Quiz · {total} countries</div>
+        <div className="round">Quiz · {total} countries{state.lockdown ? " · 🔒 lockdown" : ""}</div>
         <div className="prompt"><span className="find">Join</span> <strong>{code}</strong></div>
         <div className="host-bar-right">
           <span className="muted">{state.timerSeconds}s per question</span>
@@ -185,7 +186,10 @@ function QuizBoard({ state, code, status, onEnd }: { state: PublicState; code: s
       </header>
       <main className="quiz-board">
         <div className="quiz-board-head">
-          <div className="stat"><span className="n">{finished}</span>/{state.players.length} finished</div>
+          <div className="stat">
+            <span className="n">{finished}</span>/{state.players.length} finished
+            {awayNow > 0 && <span className="away-now-count"> · ⚠ {awayNow} away right now</span>}
+          </div>
           <button className={`btn ${allDone ? "btn-primary" : ""}`} onClick={onEnd}>
             {allDone ? "Everyone's done · show results" : "End quiz"}
           </button>
@@ -204,7 +208,14 @@ function QuizProgress({ players, total }: { players: PublicPlayer[]; total: numb
         return (
           <li key={p.id} className={`${p.connected ? "" : "offline"} ${done >= total ? "finished" : ""}`}>
             <span className="rank">{rank}</span>
-            <span className="name"><span className="avatar" aria-hidden="true">{p.avatar}</span> {p.name}</span>
+            <span className="name">
+              <span className="avatar" aria-hidden="true">{p.avatar}</span> {p.name}
+              {p.away && p.away.count > 0 && (
+                <span className={`away-flag ${p.away.now ? "now" : ""}`} title={p.away.now ? "Away from the quiz right now" : "Times this student left the quiz"}>
+                  ⚠ {p.away.now ? "away" : `left ${p.away.count}×`}
+                </span>
+              )}
+            </span>
             <span className="bar" role="progressbar" aria-valuemin={0} aria-valuemax={total} aria-valuenow={done} aria-label={`${p.name}: ${done} of ${total} answered`}>
               <span style={{ width: `${total ? (done / total) * 100 : 0}%` }} />
             </span>

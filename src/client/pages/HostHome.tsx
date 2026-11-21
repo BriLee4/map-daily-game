@@ -77,6 +77,7 @@ function CreateGame({ draft, setDraft }: { draft: Draft; setDraft: (f: (d: Draft
   const [rounds, setRounds] = useState(5);
   const [timer, setTimer] = useState(30);
   const [label, setLabel] = useState("");
+  const [lockdown, setLockdown] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -87,7 +88,7 @@ function CreateGame({ draft, setDraft }: { draft: Draft; setDraft: (f: (d: Draft
       const r = await fetch("/api/host/games", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ format, mode, rounds, timerSeconds: timer, countryIds: picked, label }),
+        body: JSON.stringify({ format, mode, rounds, timerSeconds: timer, countryIds: picked, label, lockdown: quiz && lockdown }),
       });
       const body = await r.json();
       if (!r.ok) throw new Error(body.error ?? "Couldn't create the game");
@@ -135,6 +136,16 @@ function CreateGame({ draft, setDraft }: { draft: Draft; setDraft: (f: (d: Draft
           {TIMERS.map((t) => <option key={t} value={t}>{t} seconds</option>)}
         </select>
       </label>
+
+      {quiz && (
+        <label className="toggle lockdown-toggle">
+          <input type="checkbox" checked={lockdown} onChange={(e) => setLockdown(e.target.checked)} />
+          <span>
+            Lockdown
+            <span className="muted"> · students work full screen, and you see each time one leaves the quiz (switches tab, app or window)</span>
+          </span>
+        </label>
+      )}
 
       <label className="field">
         <span>Label <span className="muted">(optional, only you see it)</span></span>

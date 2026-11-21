@@ -6,6 +6,7 @@ import { Globe, type GlobeResultLine } from "../components/Globe";
 import { lastAvatar, lastName, playerKey, rememberAvatar, rememberName } from "../lib/identity";
 import { navigate } from "../lib/router";
 import { useCountdown, useParty } from "../lib/useParty";
+import { enterFullscreen, fullscreenSupported } from "../lib/lockdown";
 import { QuizPlay } from "./QuizPlay";
 
 export function Play({ code }: { code: string }) {
@@ -44,7 +45,7 @@ function PlayInner({ code }: { code: string }) {
   if (!state || !you) return <Center>Connecting…</Center>;
 
   const phase = state.phase;
-  if (phase === "quiz") return <QuizPlay conn={conn} you={you} />;
+  if (phase === "quiz") return <QuizPlay conn={conn} you={you} lockdown={state.lockdown} />;
   const canGuess = phase === "question" && !you.locked && seconds > 0;
   const pin = localPin ?? you.guess;
 
@@ -58,6 +59,12 @@ function PlayInner({ code }: { code: string }) {
         <p>Waiting for your teacher to start{state.format === "quiz" ? " the quiz" : ""}…</p>
         {state.format === "quiz" && (
           <p className="muted quiz-howto">Go at your own pace: click each country on the globe, then submit. Faster right answers score more.</p>
+        )}
+        {state.lockdown && (
+          <div className="lockdown-lobby">
+            <p><strong>Lockdown quiz:</strong> stay in full screen on this tab. Your teacher sees if you leave.</p>
+            {fullscreenSupported() && <button className="btn btn-primary" onClick={enterFullscreen}>Go full screen now</button>}
+          </div>
         )}
         <p className="muted">{state.players.length} player{state.players.length === 1 ? "" : "s"} joined</p>
       </Center>

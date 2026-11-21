@@ -102,3 +102,61 @@ assert(csv.split("\r\n")[0].includes("France correct") && csv.includes('"Ana"'),
 console.log(csv.split("\r\n").slice(0, 2).join("\n"));
 
 for (const c of [host, a, b, late]) c.ws.close();
+
+// ---- lockdown: leaving the quiz is flagged to the teacher
+{
+  const r = await fetch(BASE + "/api/host/games", {
+    method: "POST", headers: { "content-type": "application/json", origin: BASE },
+    body: JSON.stringify({ format: "quiz", lockdown: true, mode: "custom", countryIds: ["FRA", "BRA"], timerSeconds: 10 }),
+  });
+  const { code } = await r.json();
+  const host = client(`/api/host/party/${code}/ws`); await host.open;
+  const s = client(`/api/party/${code}/ws?k=lock-sssssssssssss1`); await s.open;
+  await s.wait((c) => c.msgs.some((m) => m.t === "needName"));
+  s.send({ t: "join", name: "Sam" });
+  await s.wait((c) => c.last?.you);
+  assert(s.last.state.lockdown === true, "students are told the quiz is in lockdown");
+  s.send({ t: "away", reason: "tab" });
+  await sleep(300);
+  assert(!host.last.state.players[0].away, "leaving before the quiz starts isn't counted");
+
+  host.send({ t: "start" });
+  await s.wait((c) => c.last.you.quiz?.question);
+  s.send({ t: "away", reason: "tab" });
+  await host.wait((c) => c.last.state.players[0].away?.now);
+  assert(host.last.state.players[0].away.count === 1 && host.last.state.players[0].away.now, "teacher sees the student away now");
+  s.send({ t: "away", reason: "focus" });
+  await sleep(200);
+  assert(host.last.state.players[0].away.count === 1, "repeated away while already away counts once");
+  s.send({ t: "back" });
+  await host.wait((c) => !c.last.state.players[0].away.now);
+  s.send({ t: "away", reason: "fullscreen" }); s.send({ t: "back" });
+  await host.wait((c) => c.last.state.players[0].away.count === 2);
+  assert(host.last.state.players[0].away.count === 2 && !host.last.state.players[0].away.now && s.last.you.awayCount === 2, "second exit counted; student back");
+
+  host.send({ t: "finish" });
+  await s.wait((c) => c.last.state.phase === "final");
+  await sleep(500);
+  const g = (await (await fetch(BASE + "/api/host/games")).json()).games.find((x) => x.code === code);
+  const csv = await (await fetch(BASE + `/api/host/games/${g.id}.csv`)).text();
+  assert(csv.includes("Times left quiz") && csv.split("\r\n")[1].includes('"Sam","0","0","2"'), "CSV records times left quiz");
+  host.ws.close(); s.ws.close();
+
+  // a quiz without lockdown ignores away messages
+  const r2 = await fetch(BASE + "/api/host/games", {
+    method: "POST", headers: { "content-type": "application/json", origin: BASE },
+    body: JSON.stringify({ format: "quiz", mode: "custom", countryIds: ["FRA"], timerSeconds: 10 }),
+  });
+  const code2 = (await r2.json()).code;
+  const h2 = client(`/api/host/party/${code2}/ws`); await h2.open;
+  const s2 = client(`/api/party/${code2}/ws?k=lock-ttttttttttttt2`); await s2.open;
+  await s2.wait((c) => c.msgs.some((m) => m.t === "needName"));
+  s2.send({ t: "join", name: "Tia" });
+  await h2.wait((c) => c.last?.state.players.length === 1);
+  h2.send({ t: "start" });
+  await s2.wait((c) => c.last?.you.quiz?.question);
+  s2.send({ t: "away", reason: "tab" });
+  await sleep(300);
+  assert(h2.last.state.lockdown === false && !h2.last.state.players[0].away, "no lockdown: leaving isn't tracked");
+  h2.ws.close(); s2.ws.close();
+}

@@ -1,5 +1,6 @@
 import QRCode from "qrcode";
 import { useEffect, useMemo, useState } from "react";
+import type { PublicPlayer, PublicState } from "../../shared/protocol";
 import { ConnBadge, fmt, Leaderboard, rankPlayers, Timer } from "../components/bits";
 import { Globe, type GlobeResultLine } from "../components/Globe";
 import { getCountry } from "../lib/countries";
@@ -67,13 +68,19 @@ export function HostParty({ code }: { code: string }) {
             ))}
             {state.players.length === 0 && <li className="muted placeholder">Waiting for students…</li>}
           </ul>
-          <p className="muted">{state.totalRounds} rounds · {state.timerSeconds}s each</p>
+          <p className="muted">
+            {state.format === "quiz"
+              ? `Quiz · ${state.totalRounds} countries · ${state.timerSeconds}s each · students go at their own pace`
+              : `${state.totalRounds} rounds · ${state.timerSeconds}s each`}
+          </p>
           <button className="btn btn-primary btn-xl" onClick={() => send({ t: "start" })} disabled={state.players.length === 0}>
-            Start game
+            {state.format === "quiz" ? "Start quiz" : "Start game"}
           </button>
         </div>
       </div>
     );
+
+  if (phase === "quiz") return <QuizBoard state={state} code={code} status={conn.status} onEnd={confirmEnd} />;
 
   if (phase === "final") {
     const ranked = rankPlayers(state.players);
@@ -93,7 +100,7 @@ export function HostParty({ code }: { code: string }) {
             ) : <div key={i} className="step empty" />,
           )}
         </div>
-        <Leaderboard players={state.players} />
+        {state.format === "quiz" ? <QuizProgress players={state.players} total={state.totalRounds} /> : <Leaderboard players={state.players} />}
         <div className="row-actions center">
           <button className="btn" onClick={() => navigate("/host")}>Back to dashboard</button>
         </div>
@@ -158,5 +165,54 @@ export function HostParty({ code }: { code: string }) {
         </aside>
       </div>
     </div>
+  );
+}
+
+/** Projector view while a quiz runs: everyone's progress, accuracy and score, updating live. */
+function QuizBoard({ state, code, status, onEnd }: { state: PublicState; code: string; status: string; onEnd: () => void }) {
+  const total = state.totalRounds;
+  const finished = state.players.filter((p) => (p.progress?.done ?? 0) >= total).length;
+  const allDone = state.players.length > 0 && finished === state.players.length;
+  return (
+    <div className="host-quiz">
+      <ConnBadge status={status} />
+      <header className="host-bar">
+        <div className="round">Quiz · {total} countries</div>
+        <div className="prompt"><span className="find">Join</span> <strong>{code}</strong></div>
+        <div className="host-bar-right">
+          <span className="muted">{state.timerSeconds}s per question</span>
+        </div>
+      </header>
+      <main className="quiz-board">
+        <div className="quiz-board-head">
+          <div className="stat"><span className="n">{finished}</span>/{state.players.length} finished</div>
+          <button className={`btn ${allDone ? "btn-primary" : ""}`} onClick={onEnd}>
+            {allDone ? "Everyone's done · show results" : "End quiz"}
+          </button>
+        </div>
+        <QuizProgress players={state.players} total={total} />
+      </main>
+    </div>
+  );
+}
+
+function QuizProgress({ players, total }: { players: PublicPlayer[]; total: number }) {
+  return (
+    <ol className="quiz-progress">
+      {rankPlayers(players).map(({ p, rank }) => {
+        const done = p.progress?.done ?? 0;
+        return (
+          <li key={p.id} className={`${p.connected ? "" : "offline"} ${done >= total ? "finished" : ""}`}>
+            <span className="rank">{rank}</span>
+            <span className="name"><span className="avatar" aria-hidden="true">{p.avatar}</span> {p.name}</span>
+            <span className="bar" role="progressbar" aria-valuemin={0} aria-valuemax={total} aria-valuenow={done} aria-label={`${p.name}: ${done} of ${total} answered`}>
+              <span style={{ width: `${total ? (done / total) * 100 : 0}%` }} />
+            </span>
+            <span className="correct">{p.progress?.correct ?? 0}/{total} ✓</span>
+            <span className="score">{fmt(p.score)}</span>
+          </li>
+        );
+      })}
+    </ol>
   );
 }

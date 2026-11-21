@@ -15,6 +15,7 @@ interface CountrySet {
 
 /** What "New game" is set to; lifted here so a past game can be reused from the history list. */
 interface Draft {
+  format: "live" | "quiz";
   mode: "random" | "custom";
   picked: string[];
 }
@@ -26,13 +27,14 @@ interface PastGame {
   created_at: number;
   finished_at: number | null;
   mode: string;
+  format: string | null;
   timer_seconds: number;
   country_ids: string;
   player_count: number;
 }
 
 export function HostHome() {
-  const [draft, setDraft] = useState<Draft>({ mode: "random", picked: [] });
+  const [draft, setDraft] = useState<Draft>({ format: "live", mode: "random", picked: [] });
   const [me, setMe] = useState<string | null>(null);
   const [authError, setAuthError] = useState<string | null>(null);
   useEffect(() => {
@@ -57,7 +59,7 @@ export function HostHome() {
         <CreateGame draft={draft} setDraft={setDraft} />
         <PastGames
           onReuse={(ids) => {
-            setDraft({ mode: "custom", picked: ids.slice(0, LIMITS.maxRounds) });
+            setDraft((d) => ({ ...d, mode: "custom", picked: ids.slice(0, LIMITS.maxRounds) }));
             window.scrollTo({ top: 0, behavior: "smooth" });
           }}
         />
@@ -67,7 +69,9 @@ export function HostHome() {
 }
 
 function CreateGame({ draft, setDraft }: { draft: Draft; setDraft: (f: (d: Draft) => Draft) => void }) {
-  const { mode, picked } = draft;
+  const { format, mode, picked } = draft;
+  const quiz = format === "quiz";
+  const setFormat = (f: Draft["format"]) => setDraft((d) => ({ ...d, format: f }));
   const setMode = (m: Draft["mode"]) => setDraft((d) => ({ ...d, mode: m }));
   const setPicked = (f: (p: string[]) => string[]) => setDraft((d) => ({ ...d, picked: f(d.picked) }));
   const [rounds, setRounds] = useState(5);
@@ -83,7 +87,7 @@ function CreateGame({ draft, setDraft }: { draft: Draft; setDraft: (f: (d: Draft
       const r = await fetch("/api/host/games", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ mode, rounds, timerSeconds: timer, countryIds: picked, label }),
+        body: JSON.stringify({ format, mode, rounds, timerSeconds: timer, countryIds: picked, label }),
       });
       const body = await r.json();
       if (!r.ok) throw new Error(body.error ?? "Couldn't create the game");
@@ -99,14 +103,23 @@ function CreateGame({ draft, setDraft }: { draft: Draft; setDraft: (f: (d: Draft
   return (
     <section className="card create">
       <h2>New game</h2>
-      <div className="seg" role="tablist">
+      <div className="seg" role="tablist" aria-label="Game type">
+        <button role="tab" aria-selected={!quiz} className={!quiz ? "on" : ""} onClick={() => setFormat("live")}>Live game</button>
+        <button role="tab" aria-selected={quiz} className={quiz ? "on" : ""} onClick={() => setFormat("quiz")}>Quiz</button>
+      </div>
+      <p className="muted format-note">
+        {quiz
+          ? "Students work through the countries at their own pace, in shuffled order. Only clicking the right country scores, and faster answers score more."
+          : "You run each round from the projector: everyone drops a pin, then you show the heat map and reveal the answer."}
+      </p>
+      <div className="seg" role="tablist" aria-label="Countries">
         <button role="tab" aria-selected={mode === "random"} className={mode === "random" ? "on" : ""} onClick={() => setMode("random")}>Random countries</button>
         <button role="tab" aria-selected={mode === "custom"} className={mode === "custom" ? "on" : ""} onClick={() => setMode("custom")}>Pick countries</button>
       </div>
 
       {mode === "random" ? (
         <label className="field">
-          <span>Rounds: <strong>{rounds}</strong></span>
+          <span>{quiz ? "Questions" : "Rounds"}: <strong>{rounds}</strong></span>
           <input type="range" min={LIMITS.minRounds} max={LIMITS.maxRounds} value={rounds} onChange={(e) => setRounds(+e.target.value)} />
         </label>
       ) : (
@@ -117,7 +130,7 @@ function CreateGame({ draft, setDraft }: { draft: Draft; setDraft: (f: (d: Draft
       )}
 
       <label className="field">
-        <span>Time per round</span>
+        <span>{quiz ? "Time per question" : "Time per round"}</span>
         <select value={timer} onChange={(e) => setTimer(+e.target.value)}>
           {TIMERS.map((t) => <option key={t} value={t}>{t} seconds</option>)}
         </select>
@@ -130,7 +143,7 @@ function CreateGame({ draft, setDraft }: { draft: Draft; setDraft: (f: (d: Draft
 
       {error && <p className="error">{error}</p>}
       <button className="btn btn-primary btn-lg" disabled={!valid || busy} onClick={submit}>
-        {busy ? "Creating…" : `Create game · ${plural(count, "round")}`}
+        {busy ? "Creating…" : quiz ? `Create quiz · ${plural(count, "question")}` : `Create game · ${plural(count, "round")}`}
       </button>
     </section>
   );
@@ -350,7 +363,7 @@ function PastGames({ onReuse }: { onReuse: (countryIds: string[]) => void }) {
                   )}
                   <div className="muted">
                     {g.label && <>{date(g)} · </>}
-                    {plural(ids.length, "round")} · {plural(g.player_count, "player")} · {g.finished_at ? "finished" : "not finished"}
+                    {g.format === "quiz" ? `Quiz · ${plural(ids.length, "question")}` : plural(ids.length, "round")} · {plural(g.player_count, "player")} · {g.finished_at ? "finished" : "not finished"}
                   </div>
                 </div>
                 <div className="row-actions">

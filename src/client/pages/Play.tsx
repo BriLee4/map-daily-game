@@ -6,6 +6,7 @@ import { Globe, type GlobeResultLine } from "../components/Globe";
 import { lastAvatar, lastName, playerKey, rememberAvatar, rememberName } from "../lib/identity";
 import { navigate } from "../lib/router";
 import { useCountdown, useParty } from "../lib/useParty";
+import { QuizPlay } from "./QuizPlay";
 
 export function Play({ code }: { code: string }) {
   const [exists, setExists] = useState<boolean | null>(null);
@@ -43,6 +44,7 @@ function PlayInner({ code }: { code: string }) {
   if (!state || !you) return <Center>Connecting…</Center>;
 
   const phase = state.phase;
+  if (phase === "quiz") return <QuizPlay conn={conn} you={you} />;
   const canGuess = phase === "question" && !you.locked && seconds > 0;
   const pin = localPin ?? you.guess;
 
@@ -53,7 +55,10 @@ function PlayInner({ code }: { code: string }) {
         <p className="eyebrow">You're in!</p>
         <div className="big-avatar" aria-hidden="true">{you.avatar}</div>
         <h1 className="big-name">{you.name}</h1>
-        <p>Waiting for your teacher to start…</p>
+        <p>Waiting for your teacher to start{state.format === "quiz" ? " the quiz" : ""}…</p>
+        {state.format === "quiz" && (
+          <p className="muted quiz-howto">Go at your own pace: click each country on the globe, then submit. Faster right answers score more.</p>
+        )}
         <p className="muted">{state.players.length} player{state.players.length === 1 ? "" : "s"} joined</p>
       </Center>
     );
@@ -64,6 +69,7 @@ function PlayInner({ code }: { code: string }) {
         <p className="eyebrow">Game over</p>
         <h1>You finished {ordinal(you.rank)}</h1>
         <p className="big-score">{fmt(you.score)} pts</p>
+        {you.quiz && <p className="muted">{you.quiz.correct} / {you.quiz.total} correct</p>}
         <Leaderboard players={state.players} highlightId={you.id} limit={5} />
         <button className="btn" onClick={() => navigate("/")}>Done</button>
       </div>

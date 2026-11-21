@@ -363,3 +363,32 @@ input, select { border: 3px solid var(--text); border-radius: 0; background: var
 .practice-rounds { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; text-align: left; }
 .practice-rounds li { display: grid; grid-template-columns: 1fr auto 4.5em; gap: 10px; align-items: baseline; padding: 8px 12px; border: 2px solid var(--text); background: var(--surface); }
 .practice-rounds strong { text-align: right; font-variant-numeric: tabular-nums; }
+
+/* ---------- quiz mode ---------- */
+.format-note { margin: -6px 0 0; font-size: 0.95rem; }
+.quiz-howto { max-width: 34ch; }
+.quiz-feedback.right strong { color: var(--good); }
+.quiz-feedback.wrong strong { color: var(--warn); }
+.quiz-done h1 { margin: 0; font-size: clamp(2rem, 8vw, 3rem); }
+.quiz-done .big-score { margin: 0; }
+.host-quiz { min-height: 100%; display: grid; grid-template-rows: auto 1fr; }
+.quiz-board { width: min(100%, 980px); margin: 0 auto; padding: 24px 16px 48px; display: grid; gap: 16px; align-content: start; }
+.quiz-board-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.quiz-progress { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; text-align: left; width: min(100%, 980px); margin-inline: auto; }
+.quiz-progress li {
+  display: grid; grid-template-columns: 2.2em minmax(0, 1.2fr) minmax(60px, 2fr) auto 5em; align-items: center; gap: 12px;
+  padding: 8px 12px; border: 2px solid var(--text); background: var(--surface);
+}
+.quiz-progress li.offline { opacity: 0.55; }
+.quiz-progress li.finished { background: var(--teal-tint); }
+.quiz-progress .rank { color: var(--accent); font-weight: 900; text-align: center; }
+.quiz-progress .name { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.quiz-progress .bar { height: 14px; border: 2px solid var(--text); background: var(--bg); position: relative; }
+.quiz-progress .bar > span { position: absolute; inset: 0 auto 0 0; background: var(--accent); transition: width 0.3s; }
+.quiz-progress .correct { color: var(--good); font-weight: 800; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.quiz-progress .score { font-weight: 800; text-align: right; font-variant-numeric: tabular-nums; }
+@media (max-width: 600px) {
+  .quiz-progress li { grid-template-columns: 2em minmax(0, 1fr) auto; row-gap: 6px; }
+  .quiz-progress .bar { grid-column: 1 / -1; grid-row: 2; }
+  .quiz-progress .correct { display: none; }
+}

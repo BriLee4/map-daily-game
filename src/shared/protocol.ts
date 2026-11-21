@@ -1,9 +1,18 @@
 // Wire protocol between browsers and the Party Durable Object.
 import type { Position } from "./geo";
 
-export type Phase = "lobby" | "question" | "heatmap" | "reveal" | "final";
+export type Phase = "lobby" | "question" | "heatmap" | "reveal" | "final" | "quiz";
+
+/**
+ * "live": the teacher runs every round for the whole class (pin on the globe, heat map, reveal).
+ * "quiz": the teacher opens the room and starts it; each student then works through the countries
+ * at their own pace, in their own shuffled order, clicking the country itself (the "quiz" phase).
+ */
+export type GameFormat = "live" | "quiz";
 
 export interface GameSettings {
+  /** missing on games created before quiz mode existed (= "live") */
+  format?: GameFormat;
   mode: "random" | "custom";
   /** ISO-ish country ids (Natural Earth ADM0_A3), one per round, in order */
   countryIds: string[];
@@ -36,6 +45,8 @@ export interface PublicPlayer {
   /** true once the player has a guess for the current round (question phase only) */
   answered: boolean;
   locked: boolean;
+  /** quiz format only: questions answered and how many were right */
+  progress?: { done: number; correct: number };
 }
 
 export interface RoundResult {
@@ -49,6 +60,7 @@ export interface RoundResult {
 
 export interface PublicState {
   code: string;
+  format: GameFormat;
   phase: Phase;
   locked: boolean;
   roundIndex: number; // 0-based; -1 in lobby
@@ -81,6 +93,32 @@ export interface YouState {
   locked: boolean;
   last: { km: number; score: number; nearest: Position } | null;
   rank: number;
+  /** quiz format, once the quiz has started */
+  quiz: YouQuiz | null;
+}
+
+export interface QuizAnswer {
+  /** the country the student clicked; null when time ran out */
+  pickedId: string | null;
+  correct: boolean;
+  /** how long the student took, server-measured */
+  ms: number;
+  score: number;
+}
+
+export interface YouQuiz {
+  /** 0-based question the student is on (= questions finished, once `done`) */
+  index: number;
+  total: number;
+  timerSeconds: number;
+  done: boolean;
+  correct: number;
+  /** the open question; the country id is only sent with `feedback`, after answering */
+  question: { name: string; endsAt: number } | null;
+  /** result of the question just answered, shown until the student moves on */
+  feedback: (QuizAnswer & { name: string; answerId: string }) | null;
+  /** every answered question, in the student's order (shown when they finish) */
+  history: (QuizAnswer & { name: string })[];
 }
 
 // ---- client -> server ----
@@ -88,6 +126,9 @@ export type ClientMessage =
   | { t: "join"; name: string; avatar?: string }
   | { t: "guess"; lng: number; lat: number }
   | { t: "lock" }
+  // quiz format
+  | { t: "quizAnswer"; countryId: string | null }
+  | { t: "quizNext" }
   // host only
   | { t: "start" }
   | { t: "endRound" }

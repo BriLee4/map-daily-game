@@ -33,6 +33,18 @@ export interface GlobeProps {
   focus?: Position[] | null;
   /** when this changes, return to the neutral world view (e.g. new round) */
   resetKey?: string | number;
+  /**
+   * Quiz mode: countries light up under the cursor and a click/tap picks the whole country
+   * (instead of dropping a pin).
+   */
+  onPickCountry?: (id: string) => void;
+  /** country picked but not yet submitted (quiz) */
+  selectedId?: string | null;
+  /** quiz feedback: the right country (green) and a wrong pick (dark) */
+  correctId?: string | null;
+  wrongId?: string | null;
+  /** frame this country like a revealed answer (quiz feedback after a wrong pick) */
+  frameId?: string | null;
   /** look-only globe (home page): no interaction, no controls, transparent background */
   decorative?: boolean;
   /** fly to this point at a zoom that shows the whole globe */
@@ -73,6 +85,35 @@ function baseStyle(countries: CountryCollection, decorative = false): StyleSpeci
     layers: [
       { id: "ocean", type: "background", paint: { "background-color": cssVar("--ocean", "#1d4e89") } },
       { id: "land", type: "fill", source: "countries", paint: { "fill-color": cssVar("--land", "#e9e4d4") } },
+      // quiz mode: hover, selection and right/wrong feedback (filters are set from props)
+      {
+        id: "hover-fill",
+        type: "fill",
+        source: "countries",
+        filter: ["==", ["get", "id"], ""],
+        paint: { "fill-color": cssVar("--mustard", "#F6C94F"), "fill-opacity": 0.75 },
+      },
+      {
+        id: "selected-fill",
+        type: "fill",
+        source: "countries",
+        filter: ["==", ["get", "id"], ""],
+        paint: { "fill-color": cssVar("--accent", "#DE4A2C"), "fill-opacity": 0.85 },
+      },
+      {
+        id: "wrong-fill",
+        type: "fill",
+        source: "countries",
+        filter: ["==", ["get", "id"], ""],
+        paint: { "fill-color": cssVar("--muted", "#6E5A42"), "fill-opacity": 0.8 },
+      },
+      {
+        id: "correct-fill",
+        type: "fill",
+        source: "countries",
+        filter: ["==", ["get", "id"], ""],
+        paint: { "fill-color": cssVar("--good", "#2F8F6B"), "fill-opacity": 0.9 },
+      },
       {
         id: "answer-fill",
         type: "fill",
@@ -174,12 +215,17 @@ function baseStyle(countries: CountryCollection, decorative = false): StyleSpeci
   };
 }
 
-export function Globe({ onPick, pin, pinAvatar, heat, answerId, results, focus, resetKey, decorative, lookAt, className }: GlobeProps) {
+export function Globe({
+  onPick, pin, pinAvatar, heat, answerId, results, focus, resetKey, decorative, lookAt, className,
+  onPickCountry, selectedId, correctId, wrongId, frameId,
+}: GlobeProps) {
   const el = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MLMap | null>(null);
   const [ready, setReady] = useState(false);
   const pickRef = useRef(onPick);
   pickRef.current = onPick;
+  const pickCountryRef = useRef(onPickCountry);
+  pickCountryRef.current = onPickCountry;
 
   useEffect(() => {
     let disposed = false;
@@ -206,8 +252,28 @@ export function Globe({ onPick, pin, pinAvatar, heat, answerId, results, focus, 
         // so they don't round-trip back to the pixel that was tapped.
         const back = m.project(e.lngLat);
         if (Math.hypot(back.x - e.point.x, back.y - e.point.y) > 4) return;
+        if (pickCountryRef.current) {
+          const id = countryAt(m, e.point);
+          if (id) pickCountryRef.current(id);
+          return;
+        }
         pickRef.current?.([e.lngLat.wrap().lng, e.lngLat.lat]);
       });
+      // Quiz mode: light up the country under the cursor (mouse/trackpad only; taps just select).
+      let hovered = "";
+      const setHover = (id: string) => {
+        if (id === hovered) return;
+        hovered = id;
+        m.setFilter("hover-fill", ["==", ["get", "id"], id]);
+        if (pickCountryRef.current) m.getCanvas().style.cursor = id ? "pointer" : "";
+      };
+      m.on("mousemove", (e) => {
+        if (!pickCountryRef.current || !m.isStyleLoaded()) return setHover("");
+        const back = m.project(e.lngLat);
+        setHover(Math.hypot(back.x - e.point.x, back.y - e.point.y) > 4 ? "" : countryAt(m, e.point));
+      });
+      m.on("mouseout", () => setHover(""));
+      m.on("dragstart", () => setHover(""));
       if (import.meta.env.DEV) (window as unknown as { __map: MLMap }).__map = m;
       m.on("load", () => !disposed && setReady(true));
       map = m;
@@ -227,7 +293,16 @@ export function Globe({ onPick, pin, pinAvatar, heat, answerId, results, focus, 
     const map = mapRef.current;
     if (!ready || !map) return;
     map.getCanvas().style.cursor = onPick ? "crosshair" : "";
-  }, [ready, onPick]);
+    if (!onPickCountry) map.setFilter("hover-fill", ["==", ["get", "id"], ""]);
+  }, [ready, onPick, onPickCountry]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!ready || !map) return;
+    map.setFilter("selected-fill", ["==", ["get", "id"], selectedId ?? ""]);
+    map.setFilter("correct-fill", ["==", ["get", "id"], correctId ?? ""]);
+    map.setFilter("wrong-fill", ["==", ["get", "id"], wrongId ?? ""]);
+  }, [ready, selectedId, correctId, wrongId]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -297,12 +372,13 @@ export function Globe({ onPick, pin, pinAvatar, heat, answerId, results, focus, 
   }, [ready, lookKey]);
 
   // Camera: frame the guesses (and the answer, once revealed) so the class sees everything at once.
-  const focusKey = JSON.stringify([focus ?? [], answerId ?? null]);
+  const framed = answerId ?? frameId ?? null;
+  const focusKey = JSON.stringify([focus ?? [], framed]);
   useEffect(() => {
     const map = mapRef.current;
     if (!ready || !map || decorative) return; // the demo globe keeps its whole-globe view
     const pts: Position[] = [...(focus ?? [])];
-    const c = answerId ? getCountry(answerId) : undefined;
+    const c = framed ? getCountry(framed) : undefined;
     if (c) {
       const [w, s, e, n] = bbox(c.geometry);
       if (e - w > 180) pts.push([c.properties.lx, c.properties.ly]);
@@ -313,6 +389,12 @@ export function Globe({ onPick, pin, pinAvatar, heat, answerId, results, focus, 
   }, [ready, focusKey]);
 
   return <div ref={el} className={`globe ${className ?? ""}`} />;
+}
+
+/** Id of the country drawn under a screen point, or "" over the ocean. */
+function countryAt(map: MLMap, point: { x: number; y: number }): string {
+  const f = map.queryRenderedFeatures([point.x, point.y], { layers: ["land"] })[0];
+  return (f?.properties?.id as string | undefined) ?? "";
 }
 
 function avatarEl(avatar: string, kind: string): HTMLElement {

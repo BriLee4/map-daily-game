@@ -202,7 +202,7 @@ input:focus-visible, select:focus-visible, .btn:focus-visible { outline: 3px sol
 .matches button { appearance: none; border: 0; background: transparent; font: inherit; width: 100%; text-align: left; padding: 0.5em 0.6em; border-radius: 6px; cursor: pointer; color: var(--text); display: flex; justify-content: space-between; }
 .matches button:hover { background: var(--bg); }
 .matches li.muted { padding: 0.5em 0.6em; }
-.picked { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; max-height: 320px; overflow: auto; }
+.picked { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; max-height: 420px; overflow: auto; }
 .picked li { display: flex; justify-content: space-between; align-items: center; padding: 4px 4px 4px 10px; background: var(--bg); border-radius: 8px; }
 .picked li.muted { background: transparent; padding-left: 0; }
 .past-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
@@ -408,3 +408,17 @@ input, select { border: 3px solid var(--text); border-radius: 0; background: var
 .away-now-count { color: var(--warn); font-size: 1rem; }
 @keyframes away-pulse { 50% { opacity: 0.55; } }
 @media (prefers-reduced-motion: reduce) { .away-flag.now { animation: none; } }
+
+/* ---------- past games: as tall as the "New game" card, scrolling inside ---------- */
+/* contain: size stops the list from setting the row's height, so the row is as tall as the
+   New game card and Past games stretches to match it (never shorter than min-height). */
+.host-grid { align-items: stretch; }
+/* a little taller than the New game form needs, so both cards have some breathing room */
+.host-grid > .create { align-self: start; min-height: 600px; align-content: start; }
+.past { contain: size; min-height: 600px; display: flex; flex-direction: column; gap: 10px; }
+.past > h2 { margin: 0; flex: none; }
+.past-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding-right: 6px; }
+@media (max-width: 860px) {
+  /* stacked: no card beside it to match, so cap the height instead */
+  .past { contain: none; min-height: 0; max-height: 70vh; max-height: 70dvh; }
+}

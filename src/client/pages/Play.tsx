@@ -77,10 +77,9 @@ function PlayInner({ code }: { code: string }) {
     return (
       <Center>
         <ConnBadge status={conn.status} />
-        <p className="eyebrow">You're in!</p>
         <div className="big-avatar" aria-hidden="true">{you.avatar}</div>
         <h1 className="big-name">{you.name}</h1>
-        <p>Waiting for your teacher to start…</p>
+        <p>You're in! Waiting for your teacher to start…</p>
         <p className="muted">{state.players.length} player{state.players.length === 1 ? "" : "s"} joined</p>
         <section className="how-to" aria-labelledby="how-to-title">
           <h2 id="how-to-title">How to play</h2>

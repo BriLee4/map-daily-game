@@ -56,7 +56,9 @@ export default function HomeGlobe() {
       setTimeout(() => setStage("heat"), reduced ? 0 : HEAT_AT),
       setTimeout(() => setStage("reveal"), reduced ? 1500 : REVEAL_AT),
       // with reduced motion: show one finished round and stop
-      ...(reduced ? [] : [setTimeout(() => setI((n) => (n + 1) % ROUNDS.length), NEXT_AT)]),
+      // stage and round change in one update, so the next country's caption never shows for a
+      // frame over the previous answer
+      ...(reduced ? [] : [setTimeout(() => { setStage("turn"); setI((n) => (n + 1) % ROUNDS.length); }, NEXT_AT)]),
     ];
     return () => t.forEach(clearTimeout);
   }, [i, ready, reduced]);

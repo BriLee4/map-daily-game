@@ -285,7 +285,7 @@ export function Globe({ onPick, pin, pinAvatar, pinPending, heat, answerId, resu
       pin && !pinAvatar ? { type: "FeatureCollection", features: [point(pin, {})] } : EMPTY,
     );
     if (!pin || !pinAvatar) return;
-    const m = new Marker({ element: avatarEl(pinAvatar, pinPending ? "pin pending" : "pin") }).setLngLat(pin).addTo(map);
+    const m = new Marker({ element: avatarEl(pinAvatar, pinPending ? "pin pending" : "pin"), anchor: "bottom", offset: TIP_OFFSET }).setLngLat(pin).addTo(map);
     return () => void m.remove();
   }, [ready, pin, pinAvatar, pinPending]);
 
@@ -295,8 +295,8 @@ export function Globe({ onPick, pin, pinAvatar, pinPending, heat, answerId, resu
     if (!ready || !map) return;
     const markers = (results ?? []).filter((r) => r.avatar).map((r) => {
       const el = avatarEl(r.avatar!, r.mine ? "result mine" : "result");
-      el.style.borderColor = scoreColor(r.score);
-      return new Marker({ element: el }).setLngLat(r.guess).addTo(map);
+      (el.firstElementChild as HTMLElement).style.borderColor = scoreColor(r.score);
+      return new Marker({ element: el, anchor: "bottom", offset: TIP_OFFSET }).setLngLat(r.guess).addTo(map);
     });
     return () => markers.forEach((m) => m.remove());
   }, [ready, results]);
@@ -366,11 +366,23 @@ export function Globe({ onPick, pin, pinAvatar, pinPending, heat, answerId, resu
   return <div ref={el} className={`globe ${className ?? ""}`} />;
 }
 
+/** half the tip dot: puts the dot's centre, not its bottom edge, on the coordinate */
+const TIP_OFFSET: [number, number] = [0, 4];
+
+/**
+ * An avatar on a stem: the badge floats above the guess and the stem's tip sits exactly on the
+ * point being judged, so the emoji never hides a small country or the border it's aiming at.
+ */
 function avatarEl(avatar: string, kind: string): HTMLElement {
   const el = document.createElement("div");
-  el.className = "avatar-marker " + kind;
-  el.textContent = avatar;
+  el.className = "avatar-pin " + kind;
   el.setAttribute("aria-hidden", "true");
+  const badge = document.createElement("div");
+  badge.className = "avatar-marker " + kind;
+  badge.textContent = avatar;
+  const stem = document.createElement("div");
+  stem.className = "pin-stem";
+  el.append(badge, stem);
   return el;
 }
 

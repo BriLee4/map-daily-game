@@ -71,7 +71,9 @@ input, select {
   font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--line);
   border-radius: 10px; padding: 0.65em 0.8em; width: 100%;
 }
-input:focus-visible, select:focus-visible, .btn:focus-visible { outline: 3px solid color-mix(in srgb, var(--accent) 45%, transparent); outline-offset: 1px; }
+/* one focus ring for everything a keyboard can reach: links, buttons, fields, the icon picker */
+:focus-visible { outline: 3px solid var(--text); outline-offset: 3px; }
+input:focus-visible, select:focus-visible { outline-offset: 2px; box-shadow: 0 0 0 2px var(--mustard); }
 .card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 1.4rem; box-shadow: var(--shadow); }
 
 /* ---------- layout pages ---------- */
@@ -312,6 +314,11 @@ input[aria-invalid="true"] { border-color: var(--warn); }
 /* the leader's row is mustard: red numerals drop to 2.6:1 there, so they go ink */
 .leaderboard li:first-child .rank, .leaderboard li:first-child .delta { color: var(--text); }
 .score-chip { border: 3px solid var(--text); border-radius: 0; background: var(--tag); }
+/* the chip takes the timer's 56px footprint, so the header (and the globe under it) doesn't jump
+   when the round ends */
+.play-bar .score-chip { min-height: 56px; display: inline-flex; align-items: center; }
+.maplibregl-ctrl-attrib { font-family: inherit; }
+.avatar-grid button { font: inherit; font-size: 1.5rem; line-height: 1; }
 .qr { border: 3px solid var(--text); border-radius: 0; box-shadow: var(--shadow); }
 .home-globe { filter: drop-shadow(8px 8px 0 var(--text)); }
 .home-globe-chip { font-size: 0.85rem; line-height: 1.5; border: 3px solid var(--text); border-radius: 0; background: var(--tag); box-shadow: 4px 4px 0 var(--text); }
@@ -388,6 +395,11 @@ input[aria-invalid="true"] { border-color: var(--warn); }
 @media (pointer: coarse) {
   .maplibregl-ctrl-group button { width: 44px; height: 44px; }
 }
+.avatar-pin { display: flex; flex-direction: column; align-items: center; pointer-events: none; }
+.avatar-pin .pin-stem { width: 3px; height: 12px; background: var(--text); }
+/* the tip: an ink dot whose centre is the guessed point (the marker is offset down by half of it) */
+.avatar-pin::after { content: ""; width: 8px; height: 8px; margin-top: -1px; border-radius: 50%; background: var(--text); box-shadow: 0 0 0 2px var(--surface); }
+.avatar-pin.mine { z-index: 1; }
 .avatar-marker {
   display: grid; place-items: center; width: 34px; height: 34px; font-size: 20px; line-height: 1;
   background: var(--surface); border: 3px solid var(--text); border-radius: 50%;

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import type { Position } from "../../shared/geo";
 import { AVATARS, LIMITS } from "../../shared/protocol";
-import { ConnBadge, fmt, km, Leaderboard, ordinal, Timer } from "../components/bits";
+import { ConnBadge, fmt, km, Leaderboard, ordinal, TimeBar, Timer } from "../components/bits";
 import { Globe, type GlobeResultLine } from "../components/Globe";
 import { lastAvatar, lastName, playerKey, rememberAvatar, rememberName } from "../lib/identity";
 import { navigate } from "../lib/router";
@@ -79,6 +79,7 @@ function PlayInner({ code }: { code: string }) {
           <span className="find">Find</span> <strong>{state.country?.name}</strong>
         </div>
         {phase === "question" ? <Timer seconds={seconds} total={state.timerSeconds} /> : <div className="score-chip">{fmt(you.score)}</div>}
+        {phase === "question" && <TimeBar seconds={seconds} total={state.timerSeconds} />}
       </header>
 
       <Globe

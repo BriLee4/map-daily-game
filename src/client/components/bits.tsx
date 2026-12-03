@@ -1,15 +1,34 @@
 import type { PublicPlayer } from "../../shared/protocol";
 
+/**
+ * Round countdown. It stays calm until 10 s, then gets louder in two steps so the end of a
+ * round is hard to miss from the corner of an eye: "soon" (≤10 s) and "urgent" (≤5 s, inverted
+ * chip whose digit thumps once a second). Screen readers hear 10 and 5 once each.
+ */
 export function Timer({ seconds, total }: { seconds: number; total: number }) {
   const pct = total > 0 ? Math.min(100, (seconds / total) * 100) : 0;
-  const urgent = seconds <= 5;
+  const stage = seconds <= 5 ? "urgent" : seconds <= 10 ? "soon" : "";
+  const say = seconds === 10 || seconds === 5 ? `${seconds} seconds left` : seconds === 0 ? "Time's up" : "";
   return (
-    <div className={`timer ${urgent ? "urgent" : ""}`} role="timer" aria-label={`${seconds} seconds left`}>
+    <div className={`timer ${stage}`} role="timer" aria-label={`${seconds} seconds left`}>
       <svg viewBox="0 0 36 36" aria-hidden="true">
         <circle className="timer-track" cx="18" cy="18" r="15.9" />
         <circle className="timer-fill" cx="18" cy="18" r="15.9" strokeDasharray={`${pct} 100`} />
       </svg>
-      <span>{seconds}</span>
+      {/* keyed on the value so the urgent "thump" replays every second */}
+      <span key={stage === "urgent" ? seconds : "n"} aria-hidden="true">{seconds}</span>
+      <span className="sr-only" aria-live="assertive">{say}</span>
+    </div>
+  );
+}
+
+/** Thin bar along the bottom of the round header: shrinks with the clock, turns red at the end. */
+export function TimeBar({ seconds, total }: { seconds: number; total: number }) {
+  const frac = total > 0 ? Math.max(0, Math.min(1, seconds / total)) : 0;
+  const stage = seconds <= 5 ? "urgent" : seconds <= 10 ? "soon" : "";
+  return (
+    <div className={`time-bar ${stage}`} aria-hidden="true">
+      <div className="time-bar-fill" style={{ transform: `scaleX(${frac})` }} />
     </div>
   );
 }

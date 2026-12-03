@@ -1,6 +1,6 @@
 import QRCode from "qrcode";
 import { useEffect, useMemo, useState } from "react";
-import { ConnBadge, fmt, Leaderboard, rankPlayers, Timer } from "../components/bits";
+import { ConnBadge, fmt, Leaderboard, rankPlayers, TimeBar, Timer } from "../components/bits";
 import { Globe, type GlobeResultLine } from "../components/Globe";
 import { getCountry } from "../lib/countries";
 import { navigate } from "../lib/router";
@@ -114,6 +114,7 @@ export function HostParty({ code }: { code: string }) {
           {phase === "question" && <Timer seconds={seconds} total={state.timerSeconds} />}
           <span className="code-small">{code}</span>
         </div>
+        {phase === "question" && <TimeBar seconds={seconds} total={state.timerSeconds} />}
       </header>
 
       <div className="host-main">

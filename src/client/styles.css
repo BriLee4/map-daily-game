@@ -242,7 +242,8 @@ input:focus-visible, select:focus-visible, .btn:focus-visible { outline: 3px sol
 @media (max-width: 760px) {
   .home { grid-template-columns: 1fr; padding: 24px 16px; row-gap: 8px; align-content: center; }
   .home-text { justify-items: center; text-align: center; }
-  .home .home-globe { order: -1; width: clamp(180px, 60vw, 280px); }
+  /* join form first: on a phone the student came for the code field, the demo can wait below */
+  .home .home-globe { width: clamp(200px, 64vw, 280px); margin-top: 24px; }
   .home .join-form { width: min(100%, 360px); }
 }
 
@@ -369,14 +370,19 @@ input[aria-invalid="true"] { border-color: var(--warn); }
 .big-avatar { font-size: clamp(3.5rem, 14vw, 5.5rem); line-height: 1; }
 .avatar-pick { border: 0; margin: 0; padding: 0; display: grid; gap: 6px; }
 .avatar-pick legend { font-weight: 600; padding: 0; margin-bottom: 6px; }
-.avatar-grid { display: grid; grid-template-columns: repeat(8, 1fr); gap: 4px; }
+.avatar-grid { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 4px; }
+.name-form input, .name-form .avatar-grid button { min-width: 0; }
 .avatar-grid button {
   appearance: none; font-size: 1.5rem; line-height: 1; aspect-ratio: 1; padding: 0; cursor: pointer;
   background: var(--surface); border: 2px solid transparent; border-radius: 0;
 }
 .avatar-grid button:hover { background: var(--bg); }
 .avatar-grid button.on { border: 3px solid var(--text); background: var(--mustard); box-shadow: 2px 2px 0 var(--text); }
-@media (max-width: 380px) { .avatar-grid { grid-template-columns: repeat(6, 1fr); } }
+@media (max-width: 420px) { .avatar-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
+/* touch: map zoom buttons reach the 44px target */
+@media (pointer: coarse) {
+  .maplibregl-ctrl-group button { width: 44px; height: 44px; }
+}
 .avatar-marker {
   display: grid; place-items: center; width: 34px; height: 34px; font-size: 20px; line-height: 1;
   background: var(--surface); border: 3px solid var(--text); border-radius: 50%;

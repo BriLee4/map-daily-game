@@ -190,7 +190,9 @@ function NameForm({ onSubmit, error }: { onSubmit: (name: string, avatar: string
   const gridRef = useRef<HTMLDivElement>(null);
   // Arrow keys move through the icons (one Tab stop for the whole group, like native radios).
   const onGridKey = (e: React.KeyboardEvent) => {
-    const step = { ArrowRight: 1, ArrowDown: 8, ArrowLeft: -1, ArrowUp: -8 }[e.key];
+    // rows are 8 wide, or 6 on narrow phones
+    const cols = gridRef.current ? getComputedStyle(gridRef.current).gridTemplateColumns.split(" ").length : 8;
+    const step = { ArrowRight: 1, ArrowDown: cols, ArrowLeft: -1, ArrowUp: -cols }[e.key];
     if (!step) return;
     e.preventDefault();
     const i = (AVATARS.indexOf(avatar as (typeof AVATARS)[number]) + step + AVATARS.length) % AVATARS.length;

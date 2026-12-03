@@ -46,6 +46,14 @@ setWorkerUrl(workerUrl);
 
 const DEFAULT_CENTER: Position = [10, 20];
 const DEFAULT_ZOOM = 1.4;
+/** share of the map box's short side the whole globe fills at the start of a round */
+const NEUTRAL_FILL = 0.9;
+
+function neutralZoom(map: MLMap, n: { zoom: number; box: number } | null): number {
+  if (!n) return DEFAULT_ZOOM;
+  const box = Math.min(map.getCanvas().clientWidth || n.box, map.getCanvas().clientHeight || n.box);
+  return n.zoom + Math.log2(box / n.box);
+}
 
 /** Guess quality on reveal, far → inside, drawn from the palette: red, orange, mustard, sea-green. */
 const RESULT_STOPS: [number, string][] = [[0, "#C93F22"], [1500, "#E07A2C"], [3500, "#E8B23A"], [4999, "#5E9E5A"], [5000, "#2F8F6B"]];
@@ -186,6 +194,9 @@ export function Globe({ onPick, pin, pinAvatar, pinPending, heat, answerId, resu
   const [ready, setReady] = useState(false);
   const pickRef = useRef(onPick);
   pickRef.current = onPick;
+  // The "whole world" zoom for this box: measured once the map loads, then rescaled on resize,
+  // so a 1366x768 Chromebook and a phone both get a globe that fills ~90% of the short side.
+  const neutral = useRef<{ zoom: number; box: number } | null>(null);
 
   useEffect(() => {
     let disposed = false;
@@ -230,7 +241,17 @@ export function Globe({ onPick, pin, pinAvatar, pinPending, heat, answerId, resu
         });
       }
       if (import.meta.env.DEV) (window as unknown as { __map: MLMap }).__map = m;
-      m.on("load", () => !disposed && setReady(true));
+      m.on("load", () => {
+        if (disposed) return;
+        if (!decorative) {
+          const box = Math.min(m.getCanvas().clientWidth || 600, m.getCanvas().clientHeight || 600);
+          const r = limbRadiusPx(m);
+          const zoom = r > 0 ? m.getZoom() + Math.log2((NEUTRAL_FILL * box) / 2 / r) : DEFAULT_ZOOM;
+          neutral.current = { zoom, box };
+          m.jumpTo({ zoom });
+        }
+        setReady(true);
+      });
       map = m;
       mapRef.current = m;
     });
@@ -316,7 +337,7 @@ export function Globe({ onPick, pin, pinAvatar, pinPending, heat, answerId, resu
   useEffect(() => {
     const map = mapRef.current;
     if (!ready || !map || resetKey === undefined) return;
-    map.flyTo({ center: DEFAULT_CENTER, zoom: DEFAULT_ZOOM, duration: 1200 });
+    map.flyTo({ center: DEFAULT_CENTER, zoom: neutralZoom(map, neutral.current), duration: 1200 });
   }, [ready, resetKey]);
 
   const lookKey = lookAt ? lookAt.join(",") : "";
@@ -358,6 +379,8 @@ function scoreColor(score: number): string {
   return [...RESULT_STOPS].reverse().find(([s]) => score >= s)?.[1] ?? RESULT_STOPS[0][1];
 }
 
+const MARKER_ROOM = 32;
+
 function frame(map: MLMap, pts: Position[]) {
   // fitBounds is unreliable on the globe projection, so centre on the spherical midpoint of the
   // points and choose a zoom from the farthest point's distance to it.
@@ -379,7 +402,9 @@ function frame(map: MLMap, pts: Position[]) {
   const c1 = map.project([map.getCenter().lng, Math.max(-89, Math.min(89, map.getCenter().lat + (map.getCenter().lat > 0 ? -1 : 1)))]);
   const radiusNow = Math.hypot(c1.x - c0.x, c1.y - c0.y) / Math.sin(Math.PI / 180);
   const theta = Math.min(farKm / 6371, Math.PI / 2 - 0.15); // past ~80° the whole hemisphere is the target
-  const targetRadius = (0.85 * Math.min(w, h)) / 2 / Math.sin(theta);
+  // the farthest point lands ~80% of the way to the edge, less a marker's width (avatar pins
+  // are up to 42px), so the student's own guess is never cut off on a narrow phone
+  const targetRadius = Math.max(60, 0.8 * (Math.min(w, h) / 2) - MARKER_ROOM) / Math.sin(theta);
   const zoom = radiusNow > 0 ? map.getZoom() + Math.log2(targetRadius / radiusNow) : 1.4;
   map.flyTo({ center, zoom: Math.max(0.9, Math.min(4.5, zoom)), duration: 1600 });
 }
@@ -390,6 +415,22 @@ function globeRadiusPx(map: MLMap): number {
   const c0 = map.project(c);
   const c1 = map.project([c.lng, Math.max(-89, Math.min(89, c.lat + (c.lat > 0 ? -1 : 1)))]);
   return Math.hypot(c1.x - c0.x, c1.y - c0.y) / Math.sin(Math.PI / 180);
+}
+
+/**
+ * The globe's visible radius on screen: the farthest any surface point projects from the centre.
+ * (The camera has perspective, so the edge sits inside R; sampling the limb measures what you see.)
+ */
+function limbRadiusPx(map: MLMap): number {
+  const c = map.getCenter();
+  const c0 = map.project(c);
+  const dir = c.lat > 0 ? -1 : 1;
+  let max = 0;
+  for (let t = 40; t <= 89; t += 1) {
+    const p = map.project([c.lng, c.lat + dir * t]);
+    max = Math.max(max, Math.hypot(p.x - c0.x, p.y - c0.y));
+  }
+  return max;
 }
 
 const prefersReducedMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;

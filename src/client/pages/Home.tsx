@@ -29,7 +29,8 @@ export function Home() {
             inputMode="text"
             autoCapitalize="characters"
             autoComplete="off"
-            autoFocus
+            // on touch screens an autofocused field throws up the keyboard over the Join button
+            autoFocus={matchMedia("(pointer: fine)").matches}
             value={clean}
             onChange={(e) => setCode(e.target.value)}
             placeholder="______"

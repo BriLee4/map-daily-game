@@ -82,6 +82,15 @@ function PlayInner({ code }: { code: string }) {
         <h1 className="big-name">{you.name}</h1>
         <p>Waiting for your teacher to start…</p>
         <p className="muted">{state.players.length} player{state.players.length === 1 ? "" : "s"} joined</p>
+        <section className="how-to" aria-labelledby="how-to-title">
+          <h2 id="how-to-title">How to play</h2>
+          <ol>
+            <li>Find the country on the globe. Drag to turn it; pinch or scroll to zoom.</li>
+            <li>Tap to drop your pin. You can move it until time runs out.</li>
+            <li>Inside the border scores {fmt(MAX_SCORE)}. The closer you get, the more points.</li>
+          </ol>
+          <p>Between rounds, watch the board for everyone's guesses and the answer.</p>
+        </section>
         <button
           className="btn btn-ghost btn-sm"
           onClick={() => {

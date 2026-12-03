@@ -52,8 +52,12 @@ export function Home() {
           <a className="practice-link" href="/practice" onClick={(e) => { e.preventDefault(); navigate("/practice"); }}>
             Practice on your own →
           </a>
-          <a className="teacher-link" href="/host">I'm a teacher →</a>
         </div>
+        <section className="teacher-pitch" aria-labelledby="teacher-pitch-title">
+          <h2 id="teacher-pitch-title">For teachers</h2>
+          <p>Run a live game from your projector. Students join with a code, so nobody needs an account. Free for schools.</p>
+          <a className="teacher-link" href="/host">Set up a game →</a>
+        </section>
       </div>
       <Suspense fallback={<div className="home-globe" aria-hidden="true" />}>
         <HomeGlobe />

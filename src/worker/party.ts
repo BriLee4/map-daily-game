@@ -524,6 +524,14 @@ export class Party extends DurableObject<Env> {
       locked: !!r?.locked,
       last: revealed && r && r.score !== undefined ? { km: r.km!, score: r.score, nearest: r.nearest! } : null,
       rank,
+      history:
+        s.phase === "final"
+          ? Array.from({ length: Math.max(0, s.roundIndex + 1) }, (_, i) => {
+              const pr = p.rounds[i];
+              const scored = pr && pr.score !== undefined;
+              return { country: this.countries?.[i]?.name ?? "", km: scored ? pr.km! : null, score: scored ? pr.score! : 0 };
+            })
+          : undefined,
     };
   }
 

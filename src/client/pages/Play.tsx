@@ -106,9 +106,14 @@ function PlayInner({ code }: { code: string }) {
   if (phase === "final") {
     return (
       <div className="page final-student">
-        <p className="eyebrow">Game over</p>
+        <div className={`medal ${you.rank <= 3 ? `medal-${you.rank}` : ""}`}>
+          <span className="medal-rank" aria-hidden="true">{ordinal(you.rank)}</span>
+          <span className="medal-avatar" aria-hidden="true">{you.avatar}</span>
+        </div>
         <h1>You finished {ordinal(you.rank)} of {state.players.length}</h1>
         <p className="big-score">{fmt(you.score)} pts</p>
+        {you.history && you.history.length > 0 && <Recap rounds={you.history} />}
+        <h2 className="final-board-title">Top of the class</h2>
         <Leaderboard players={state.players} highlightId={you.id} limit={5} />
         <button className="btn" onClick={() => navigate("/")}>Done</button>
       </div>
@@ -174,7 +179,7 @@ function PlayInner({ code }: { code: string }) {
           <div className="result-card">
             {you.last ? (
               <>
-                <strong>{km(you.last.km)}</strong>
+                {you.last.km === 0 ? <strong className="stamp">Inside!</strong> : <strong>{km(you.last.km)}</strong>}
                 <span>+{fmt(you.last.score)} <span className="muted">of {fmt(MAX_SCORE)} pts</span></span>
               </>
             ) : (
@@ -284,4 +289,26 @@ function announce(
     return `It's ${country}. ${res} You're ${ordinal(you.rank)} of ${players}.`;
   }
   return "";
+}
+
+/** End-of-game recap: the student's own rounds, best one marked, so there's a story to tell. */
+function Recap({ rounds }: { rounds: { country: string; km: number | null; score: number }[] }) {
+  const best = rounds.reduce((b, r, i) => (r.km !== null && r.score > (rounds[b]?.score ?? -1) ? i : b), -1);
+  return (
+    <section className="recap" aria-labelledby="recap-title">
+      <h2 id="recap-title">Your rounds</h2>
+      <ol>
+        {rounds.map((r, i) => (
+          <li key={i} className={i === best ? "best" : ""}>
+            <span className="recap-country">
+              {r.country}
+              {i === best && <span className="best-tag">Best</span>}
+            </span>
+            <span className="recap-km">{r.km === null ? "No pin" : km(r.km)}</span>
+            <strong className="recap-pts">+{fmt(r.score)}</strong>
+          </li>
+        ))}
+      </ol>
+    </section>
+  );
 }

@@ -81,6 +81,8 @@ export interface YouState {
   locked: boolean;
   last: { km: number; score: number; nearest: Position } | null;
   rank: number;
+  /** final phase only: this player's own rounds, for the end-of-game recap (km null = no pin) */
+  history?: { country: string; km: number | null; score: number }[];
 }
 
 // ---- client -> server ----

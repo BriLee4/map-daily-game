@@ -27,6 +27,11 @@ export function useParty(path: string | null): PartyConn {
   const [fatal, setFatal] = useState<string | null>(null);
   const [clockOffset, setClockOffset] = useState(0);
   const wsRef = useRef<WebSocket | null>(null);
+  // A student's join, pin or lock sent while the socket is down waits here (latest of each kind)
+  // and goes out as soon as it reconnects, unless the round has moved on in the meantime.
+  const queueRef = useRef<Map<string, ClientMessage>>(new Map());
+  const queuedForRef = useRef<string>("");
+  const roundKeyRef = useRef<string>("");
 
   useEffect(() => {
     if (!path) return;
@@ -43,16 +48,28 @@ export function useParty(path: string | null): PartyConn {
         attempt = 0;
         setStatus("open");
       };
+      const flush = () => {
+        if (queueRef.current.size === 0 || ws.readyState !== WebSocket.OPEN) return;
+        if (queuedForRef.current === roundKeyRef.current) for (const m of queueRef.current.values()) ws.send(JSON.stringify(m));
+        queueRef.current.clear();
+      };
       ws.onmessage = (ev) => {
         const msg = JSON.parse(ev.data) as ServerMessage;
         switch (msg.t) {
           case "state":
+            roundKeyRef.current = `${msg.state.phase}:${msg.state.roundIndex}`;
+            flush();
             setState(msg.state);
             setYou(msg.you);
             setNeedName(false);
             setClockOffset(msg.state.serverNow - Date.now());
             break;
           case "needName":
+            if (queueRef.current.has("join")) {
+              ws.send(JSON.stringify(queueRef.current.get("join")));
+              queueRef.current.delete("join");
+              break;
+            }
             setNeedName(true);
             break;
           case "error":
@@ -97,7 +114,11 @@ export function useParty(path: string | null): PartyConn {
 
   const send = useCallback((m: ClientMessage) => {
     const ws = wsRef.current;
-    if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify(m));
+    if (ws?.readyState === WebSocket.OPEN) return ws.send(JSON.stringify(m));
+    if (m.t === "join" || m.t === "guess" || m.t === "lock") {
+      queuedForRef.current = m.t === "join" ? queuedForRef.current : roundKeyRef.current;
+      queueRef.current.set(m.t, m);
+    }
   }, []);
   const clearError = useCallback(() => setError(null), []);
 

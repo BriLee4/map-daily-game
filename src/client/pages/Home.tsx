@@ -5,8 +5,11 @@ import { navigate } from "../lib/router";
 const HomeGlobe = lazy(() => import("../components/HomeGlobe"));
 
 export function Home() {
-  const [code, setCode] = useState("");
-  const clean = code.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 6);
+  // "Fix the code" on the not-found screen comes back here with the code still filled in
+  const [code, setCode] = useState(() => new URLSearchParams(location.search).get("code") ?? "");
+  const clean = codeFrom(code);
+  // Codes never use 0/O, 1/I or L (see the worker's CODE_ALPHABET), so any of those is a misread.
+  const misread = /[01OIL]/.test(clean);
   return (
     <div className="home">
       <div className="home-text">
@@ -16,7 +19,7 @@ export function Home() {
           className="card join-form"
           onSubmit={(e) => {
             e.preventDefault();
-            if (clean.length === 6) navigate(`/play/${clean}`);
+            if (clean.length === 6 && !misread) navigate(`/play/${clean}`);
           }}
         >
           <label htmlFor="code">Game code</label>
@@ -31,15 +34,18 @@ export function Home() {
             onChange={(e) => setCode(e.target.value)}
             placeholder="______"
             aria-describedby="code-help"
+            aria-invalid={misread || undefined}
           />
-          <p id="code-help" className="field-help" aria-live="polite">
-            {clean.length === 0
+          <p id="code-help" className={`field-help ${misread ? "error" : ""}`} aria-live="polite">
+            {misread
+              ? "Codes never use 0, O, 1, I or L. Check the board again."
+              : clean.length === 0
               ? "It's the 6-character code on the board."
               : clean.length < 6
                 ? `${6 - clean.length} more to go`
                 : "Ready! Press Join."}
           </p>
-          <button className="btn btn-primary btn-lg" disabled={clean.length !== 6}>Join game</button>
+          <button className="btn btn-primary btn-lg" disabled={clean.length !== 6 || misread}>Join game</button>
         </form>
         <div className="home-links">
           <a className="practice-link" href="/practice" onClick={(e) => { e.preventDefault(); navigate("/practice"); }}>
@@ -53,4 +59,10 @@ export function Home() {
       </Suspense>
     </div>
   );
+}
+
+/** Accepts a typed code or a pasted join link (geomapquiz.com/join/ABC123) and keeps just the code. */
+function codeFrom(raw: string): string {
+  const fromLink = raw.match(/\/(?:join|play)\/([A-Za-z0-9]{6})/)?.[1];
+  return (fromLink ?? raw).toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 6);
 }

@@ -275,6 +275,19 @@ input, select { border: 3px solid var(--text); border-radius: 0; background: var
 .code-input::placeholder { color: var(--muted); opacity: 1; font-weight: 400; letter-spacing: 0.35em; }
 .field-help { margin: -0.3rem 0 0; font-size: 0.95rem; color: var(--muted); min-height: 1.4em; }
 .foot-note { margin: 0.5em 0 0; font-size: 0.9rem; color: var(--muted); }
+.field-help.error { color: var(--warn); font-weight: 600; }
+.play-foot .error { margin: 0 0 0.4em; }
+input[aria-invalid="true"] { border-color: var(--warn); }
+
+/* keyboard play: a crosshair at the centre of the globe while it has keyboard focus */
+.globe-reticle { display: none; position: absolute; left: 50%; top: 50%; width: 34px; height: 34px; margin: -17px 0 0 -17px; pointer-events: none; z-index: 2; }
+.globe-reticle::before, .globe-reticle::after { content: ""; position: absolute; background: var(--text); box-shadow: 0 0 0 2px var(--surface); }
+.globe-reticle::before { left: 50%; top: 0; bottom: 0; width: 3px; margin-left: -1.5px; }
+.globe-reticle::after { top: 50%; left: 0; right: 0; height: 3px; margin-top: -1.5px; }
+.globe.pickable:has(canvas:focus-visible) .globe-reticle { display: block; }
+.globe .maplibregl-canvas:focus-visible { outline: 3px solid var(--text); outline-offset: -6px; }
+/* a pin the server hasn't confirmed yet (slow or dropped Wi-Fi) */
+.avatar-marker.pending { border-style: dashed; opacity: 0.75; }
 .seg { border: 3px solid var(--text); border-radius: 0; padding: 0; }
 .seg button { border-radius: 0; }
 .seg button.on { background: var(--mustard); box-shadow: none; }

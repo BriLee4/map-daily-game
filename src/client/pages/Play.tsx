@@ -1,25 +1,48 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { MAX_SCORE, type Position } from "../../shared/geo";
 import { AVATARS, LIMITS } from "../../shared/protocol";
 import { ConnBadge, fmt, km, Leaderboard, ordinal, TimeBar, Timer } from "../components/bits";
 import { Globe, type GlobeResultLine } from "../components/Globe";
-import { lastAvatar, lastName, playerKey, rememberAvatar, rememberName } from "../lib/identity";
+import { forgetIdentity, lastAvatar, lastName, playerKey, rememberAvatar, rememberName } from "../lib/identity";
 import { navigate } from "../lib/router";
 import { useCountdown, useParty } from "../lib/useParty";
 
 export function Play({ code }: { code: string }) {
-  const [exists, setExists] = useState<boolean | null>(null);
+  const [found, setFound] = useState<"looking" | "missing" | "ended" | "offline" | "ok">("looking");
   useEffect(() => {
-    fetch(`/api/party/${code}`).then((r) => setExists(r.ok)).catch(() => setExists(false));
+    fetch(`/api/party/${code}`)
+      .then(async (r) => {
+        if (!r.ok) return setFound(r.status === 404 ? "missing" : "offline");
+        const info = (await r.json()) as { phase?: string };
+        setFound(info.phase === "final" ? "ended" : "ok");
+      })
+      .catch(() => setFound("offline"));
   }, [code]);
 
-  if (exists === null) return <Center>Finding game {code}…</Center>;
-  if (!exists)
+  const back = () => navigate(`/?code=${code}`);
+  if (found === "looking") return <Center>Finding game {code}…</Center>;
+  if (found === "missing")
     return (
       <Center>
         <h2>No game with code {code}</h2>
-        <p>Check the code on the board and try again.</p>
-        <button className="btn" onClick={() => navigate("/")}>Back</button>
+        <p>Check the code on the board. Codes only work while the game is open.</p>
+        <button className="btn" onClick={back}>Fix the code</button>
+      </Center>
+    );
+  if (found === "ended")
+    return (
+      <Center>
+        <h2>Game {code} has ended</h2>
+        <p>Ask your teacher for the code of the next game.</p>
+        <button className="btn" onClick={() => navigate("/")}>Home</button>
+      </Center>
+    );
+  if (found === "offline")
+    return (
+      <Center>
+        <h2>Can't reach the game</h2>
+        <p>Check your Wi-Fi, then try again.</p>
+        <button className="btn btn-primary" onClick={() => location.reload()}>Try again</button>
       </Center>
     );
   return <PlayInner code={code} />;
@@ -45,6 +68,10 @@ function PlayInner({ code }: { code: string }) {
   const phase = state.phase;
   const canGuess = phase === "question" && !you.locked && seconds > 0;
   const pin = localPin ?? you.guess;
+  // shown on the globe straight away, confirmed once the server echoes it back
+  const pinPending = !!localPin && !(you.guess && you.guess[0] === round4(localPin[0]) && you.guess[1] === round4(localPin[1]));
+  const offline = conn.status !== "open";
+  const announcement = announce(phase, state.country?.name, you, !!pin, state.players.length);
 
   if (phase === "lobby")
     return (
@@ -55,6 +82,15 @@ function PlayInner({ code }: { code: string }) {
         <h1 className="big-name">{you.name}</h1>
         <p>Waiting for your teacher to start…</p>
         <p className="muted">{state.players.length} player{state.players.length === 1 ? "" : "s"} joined</p>
+        <button
+          className="btn btn-ghost btn-sm"
+          onClick={() => {
+            forgetIdentity();
+            location.reload();
+          }}
+        >
+          Not {you.name}? Join as someone else
+        </button>
       </Center>
     );
 
@@ -91,6 +127,7 @@ function PlayInner({ code }: { code: string }) {
         onPick={canGuess ? (p) => { setLocalPin(p); send({ t: "guess", lng: p[0], lat: p[1] }); } : undefined}
         pin={phase === "reveal" ? null : pin}
         pinAvatar={you.avatar}
+        pinPending={pinPending}
         heat={phase === "heatmap" || phase === "reveal" ? state.heat : null}
         answerId={state.reveal?.countryId}
         results={results}
@@ -99,6 +136,11 @@ function PlayInner({ code }: { code: string }) {
       />
 
       <footer className="play-foot">
+        <p className="sr-only" aria-live="polite">{announcement}</p>
+        {conn.error && <p className="error">{conn.error}</p>}
+        {phase === "question" && offline && pin && !you.locked && (
+          <p className="hint">Reconnecting… your pin will be sent as soon as you're back online.</p>
+        )}
         {phase === "question" && !you.locked && (
           pin ? (
             <>
@@ -143,13 +185,29 @@ function NameForm({ onSubmit, error }: { onSubmit: (name: string, avatar: string
     const saved = lastAvatar();
     return saved && (AVATARS as readonly string[]).includes(saved) ? saved : AVATARS[Math.floor(Math.random() * AVATARS.length)];
   });
+  const [missing, setMissing] = useState(false);
+  const nameRef = useRef<HTMLInputElement>(null);
+  const gridRef = useRef<HTMLDivElement>(null);
+  // Arrow keys move through the icons (one Tab stop for the whole group, like native radios).
+  const onGridKey = (e: React.KeyboardEvent) => {
+    const step = { ArrowRight: 1, ArrowDown: 8, ArrowLeft: -1, ArrowUp: -8 }[e.key];
+    if (!step) return;
+    e.preventDefault();
+    const i = (AVATARS.indexOf(avatar as (typeof AVATARS)[number]) + step + AVATARS.length) % AVATARS.length;
+    setAvatar(AVATARS[i]);
+    gridRef.current?.querySelectorAll<HTMLButtonElement>("button")[i]?.focus();
+  };
   return (
     <Center>
       <form
         className="card name-form"
         onSubmit={(e) => {
           e.preventDefault();
-          if (!name.trim()) return;
+          if (!name.trim()) {
+            setMissing(true);
+            nameRef.current?.focus();
+            return;
+          }
           rememberName(name.trim());
           rememberAvatar(avatar);
           onSubmit(name.trim(), avatar);
@@ -158,19 +216,26 @@ function NameForm({ onSubmit, error }: { onSubmit: (name: string, avatar: string
         <h2>Pick a nickname</h2>
         <p className="muted">Use your first name or a fun nickname — not your full name.</p>
         <input
+          ref={nameRef}
           autoFocus
           value={name}
           maxLength={LIMITS.maxNameLength}
-          onChange={(e) => setName(e.target.value)}
+          onChange={(e) => {
+            setName(e.target.value);
+            if (e.target.value.trim()) setMissing(false);
+          }}
           placeholder="Nickname"
           aria-label="Nickname"
+          aria-invalid={missing || undefined}
+          aria-describedby={missing ? "name-missing" : undefined}
         />
+        {missing && <p id="name-missing" className="error" role="alert">Type a nickname first.</p>}
         <fieldset className="avatar-pick">
           <legend>Pick your icon</legend>
-          <div className="avatar-grid" role="radiogroup" aria-label="Pick your icon">
+          <div className="avatar-grid" role="radiogroup" aria-label="Pick your icon" ref={gridRef} onKeyDown={onGridKey}>
             {AVATARS.map((a) => (
               <button
-                key={a} type="button" role="radio" aria-checked={a === avatar}
+                key={a} type="button" role="radio" aria-checked={a === avatar} tabIndex={a === avatar ? 0 : -1}
                 className={a === avatar ? "on" : ""} onClick={() => setAvatar(a)}
               >{a}</button>
             ))}
@@ -185,4 +250,27 @@ function NameForm({ onSubmit, error }: { onSubmit: (name: string, avatar: string
 
 function Center({ children }: { children: React.ReactNode }) {
   return <div className="center-page">{children}</div>;
+}
+
+const round4 = (n: number) => Math.round(n * 1e4) / 1e4;
+
+/** What a screen reader hears when the round moves on (the live region only speaks on change). */
+function announce(
+  phase: string,
+  country: string | undefined,
+  you: { locked: boolean; guess: unknown; last: { km: number; score: number } | null; rank: number },
+  pinned: boolean,
+  players: number,
+): string {
+  if (phase === "question") {
+    if (you.locked) return "Locked in. Waiting for the others.";
+    if (pinned) return "Pin dropped. Press Lock in guess when you're sure.";
+    return `Find ${country}.`;
+  }
+  if (phase === "heatmap") return you.guess ? "Round over. Your pin counted." : "Round over. You didn't drop a pin.";
+  if (phase === "reveal") {
+    const res = you.last ? `${km(you.last.km)}, plus ${fmt(you.last.score)} points.` : "No guess this round.";
+    return `It's ${country}. ${res} You're ${ordinal(you.rank)} of ${players}.`;
+  }
+  return "";
 }

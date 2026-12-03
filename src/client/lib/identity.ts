@@ -28,3 +28,15 @@ export const lastName = () => safeGet("gg-name") ?? "";
 export const rememberName = (n: string) => safeSet("gg-name", n);
 export const lastAvatar = () => safeGet("gg-avatar");
 export const rememberAvatar = (a: string) => safeSet("gg-avatar", a);
+
+/** "Not you?" on a shared Chromebook: forget this browser's student so the next one starts fresh. */
+export function forgetIdentity() {
+  memoryKey = null;
+  for (const k of ["gg-key", "gg-name"]) {
+    try {
+      localStorage.removeItem(k);
+    } catch {
+      /* nothing stored */
+    }
+  }
+}

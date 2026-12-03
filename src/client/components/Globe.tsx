@@ -23,6 +23,8 @@ export interface GlobeProps {
   pin?: Position | null;
   /** draw the pin as this avatar instead of a plain dot */
   pinAvatar?: string;
+  /** the pin is shown but the server hasn't confirmed it yet */
+  pinPending?: boolean;
   /** anonymous guess points for the heat map */
   heat?: Position[] | null;
   /** highlight this country (answer) */
@@ -178,7 +180,7 @@ function baseStyle(countries: CountryCollection, decorative = false): StyleSpeci
   };
 }
 
-export function Globe({ onPick, pin, pinAvatar, heat, answerId, results, focus, resetKey, decorative, lookAt, className }: GlobeProps) {
+export function Globe({ onPick, pin, pinAvatar, pinPending, heat, answerId, results, focus, resetKey, decorative, lookAt, className }: GlobeProps) {
   const el = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MLMap | null>(null);
   const [ready, setReady] = useState(false);
@@ -212,6 +214,21 @@ export function Globe({ onPick, pin, pinAvatar, heat, answerId, results, focus, 
         if (Math.hypot(back.x - e.point.x, back.y - e.point.y) > 4) return;
         pickRef.current?.([e.lngLat.wrap().lng, e.lngLat.lat]);
       });
+      if (!decorative) {
+        // Keyboard play: MapLibre already pans with the arrow keys and zooms with +/- when the
+        // canvas has focus; a crosshair marks the centre and Enter/Space drops the pin there.
+        const reticle = document.createElement("div");
+        reticle.className = "globe-reticle";
+        reticle.setAttribute("aria-hidden", "true");
+        m.getCanvasContainer().appendChild(reticle);
+        m.getCanvas().addEventListener("keydown", (e) => {
+          if ((e.key === "Enter" || e.key === " ") && pickRef.current) {
+            e.preventDefault();
+            const c = m.getCenter();
+            pickRef.current([c.wrap().lng, c.lat]);
+          }
+        });
+      }
       if (import.meta.env.DEV) (window as unknown as { __map: MLMap }).__map = m;
       m.on("load", () => !disposed && setReady(true));
       map = m;
@@ -231,6 +248,13 @@ export function Globe({ onPick, pin, pinAvatar, heat, answerId, results, focus, 
     const map = mapRef.current;
     if (!ready || !map) return;
     map.getCanvas().style.cursor = onPick ? "crosshair" : "";
+    map.getContainer().classList.toggle("pickable", !!onPick);
+    map.getCanvas().setAttribute(
+      "aria-label",
+      onPick
+        ? "Globe. Arrow keys turn it, plus and minus zoom, Enter drops your pin at the crosshair."
+        : "Globe",
+    );
   }, [ready, onPick]);
 
   useEffect(() => {
@@ -240,9 +264,9 @@ export function Globe({ onPick, pin, pinAvatar, heat, answerId, results, focus, 
       pin && !pinAvatar ? { type: "FeatureCollection", features: [point(pin, {})] } : EMPTY,
     );
     if (!pin || !pinAvatar) return;
-    const m = new Marker({ element: avatarEl(pinAvatar, "pin") }).setLngLat(pin).addTo(map);
+    const m = new Marker({ element: avatarEl(pinAvatar, pinPending ? "pin pending" : "pin") }).setLngLat(pin).addTo(map);
     return () => void m.remove();
-  }, [ready, pin, pinAvatar]);
+  }, [ready, pin, pinAvatar, pinPending]);
 
   // Avatars on revealed guesses (HTML markers: emoji don't render through map glyphs).
   useEffect(() => {

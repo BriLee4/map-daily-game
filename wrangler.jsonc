@@ -14,6 +14,9 @@
   ],
   // One public address to share and protect: the old *.workers.dev URL is off.
   "workers_dev": false,
+  // Previews (`wrangler preview`) get <branch>-daily-map-quiz.<subdomain>.workers.dev URLs. These are
+  // public; the teacher API still needs an Access token for previews.vars.POLICY_AUD below.
+  "preview_urls": true,
   "assets": {
     "binding": "ASSETS",
     "not_found_handling": "single-page-application",
@@ -40,5 +43,30 @@
     "TEAM_DOMAIN": "https://brians-team.cloudflareaccess.com",
     // Application Audience (AUD) tag of the Access application protecting /host and /api/host
     "POLICY_AUD": "437ff2acc447ce3ad6160d356057d4107b09015bd4737cf20d48d1dc22605b20"
+  },
+  // Workers Previews: previews don't inherit bindings or vars, so they're repeated here.
+  // assets, compatibility settings, routes and the Durable Object migration stay top-level only.
+  "previews": {
+    // Each preview gets its own Party namespace and storage automatically; the binding is needed
+    // because the code reads env.PARTY.
+    "durable_objects": {
+      "bindings": [{ "name": "PARTY", "class_name": "Party" }]
+    },
+    // Shared with production on purpose: only the owner uses previews. Games finished on a
+    // preview appear in that teacher's real history.
+    "d1_databases": [
+      {
+        "binding": "DB",
+        "database_name": "daily-map-quiz",
+        "database_id": "5888925c-e235-416a-afbb-c3fd6f279152",
+        "migrations_dir": "migrations"
+      }
+    ],
+    "vars": {
+      "TEAM_DOMAIN": "https://brians-team.cloudflareaccess.com",
+      // AUD tag of the Access application that protects the preview hostnames. Empty keeps the
+      // teacher side closed on previews ("Access is not configured") until it's filled in.
+      "POLICY_AUD": ""
+    }
   }
 }

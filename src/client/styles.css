@@ -7,8 +7,11 @@
   --muted: #6E5A42;
   --line: #33251A;
   --accent: #DE4A2C;
+  /* the accent where text sits on it or it is text: 4.7:1 against cream (the fill red is 3.9:1) */
+  --accent-strong: #C93F22;
   --accent-ink: #FFF8EC;
   --good: #2F8F6B;
+  --good-text: #23735A; /* green as small text: 5.4:1 on cream */
   --warn: #C2412D;
   --mustard: #F6C94F;
   --teal-tint: #BFE3DC;
@@ -51,7 +54,7 @@ p { margin: 0 0 0.6em; }
 }
 .btn:hover:not(:disabled) { border-color: var(--muted); }
 .btn:disabled { opacity: 0.45; cursor: not-allowed; }
-.btn-primary { background: var(--accent); color: var(--accent-ink); border-color: transparent; }
+.btn-primary { background: var(--accent-strong); color: var(--accent-ink); border-color: transparent; }
 .btn-primary:hover:not(:disabled) { filter: brightness(1.08); border-color: transparent; }
 .btn-ghost { background: transparent; border-color: transparent; color: var(--muted); }
 .btn-sm { padding: 0.35em 0.7em; font-size: 0.9rem; }
@@ -63,6 +66,7 @@ p { margin: 0 0 0.6em; }
 }
 .icon-btn:hover:not(:disabled) { background: var(--line); color: var(--text); }
 .icon-btn:disabled { opacity: 0.3; }
+input::placeholder { color: var(--muted); opacity: 1; }
 input, select {
   font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--line);
   border-radius: 10px; padding: 0.65em 0.8em; width: 100%;
@@ -137,7 +141,7 @@ input:focus-visible, select:focus-visible, .btn:focus-visible { outline: 3px sol
 .leaderboard .rank { font-weight: 800; color: var(--muted); text-align: center; }
 .leaderboard .name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .leaderboard .score { font-weight: 800; font-variant-numeric: tabular-nums; }
-.leaderboard .delta { color: var(--good); font-weight: 700; font-variant-numeric: tabular-nums; font-size: 0.9em; }
+.leaderboard .delta { color: var(--good-text); font-weight: 700; font-variant-numeric: tabular-nums; font-size: 0.9em; }
 .leaderboard .offline { color: var(--muted); font-weight: 400; font-size: 0.85em; }
 .leaderboard.compact li { padding: 4px 8px; }
 
@@ -160,7 +164,7 @@ input:focus-visible, select:focus-visible, .btn:focus-visible { outline: 3px sol
 .chips li.placeholder { border-style: dashed; padding-right: 0.9em; font-weight: 500; }
 .chips.small li { font-size: 0.9rem; padding: 0.25em 0.7em; }
 .chips.small li.pinned { border-color: var(--accent); }
-.chips.small li.done { background: var(--accent); color: var(--accent-ink); border-color: transparent; }
+.chips.small li.done { background: var(--accent-strong); color: var(--accent-ink); border-color: transparent; }
 
 /* ---------- host game (projected) ---------- */
 .host-game { height: 100%; display: grid; grid-template-rows: auto 1fr; }
@@ -234,7 +238,7 @@ input:focus-visible, select:focus-visible, .btn:focus-visible { outline: 3px sol
   background: var(--surface); color: var(--text); border: 1px solid var(--line); border-radius: 999px;
   padding: 0.3em 0.9em; font-size: 0.95rem; box-shadow: var(--shadow); transition: background 0.3s, color 0.3s;
 }
-.home-globe-chip.revealed { background: var(--accent); color: var(--accent-ink); }
+.home-globe-chip.revealed { background: var(--accent-strong); color: var(--accent-ink); }
 @media (max-width: 760px) {
   .home { grid-template-columns: 1fr; padding: 24px 16px; row-gap: 8px; align-content: center; }
   .home-text { justify-items: center; text-align: center; }
@@ -283,12 +287,14 @@ input, select { border: 3px solid var(--text); border-radius: 0; background: var
 /* during a question the small tags show status, so no decorative tints there */
 .chips.small li { box-shadow: 2px 2px 0 var(--text); background: var(--tag); }
 .chips.small li.pinned { background: var(--teal-tint); }
-.chips.small li.done { background: var(--accent); color: var(--accent-ink); }
+.chips.small li.done { background: var(--accent-strong); color: var(--accent-ink); }
 .leaderboard li { border: 2px solid var(--text); border-radius: 0; background: var(--surface); }
 .host-final .leaderboard li, .final-student .leaderboard li { border: 2px solid var(--text); }
 .leaderboard li:first-child { background: var(--mustard); }
 .leaderboard li.me { outline: 3px solid var(--accent); outline-offset: 1px; }
-.leaderboard .rank { color: var(--accent); font-weight: 900; }
+.leaderboard .rank { color: var(--accent-strong); font-weight: 900; }
+/* the leader's row is mustard: red numerals drop to 2.6:1 there, so they go ink */
+.leaderboard li:first-child .rank, .leaderboard li:first-child .delta { color: var(--text); }
 .score-chip { border: 3px solid var(--text); border-radius: 0; background: var(--tag); }
 .qr { border: 3px solid var(--text); border-radius: 0; box-shadow: var(--shadow); }
 .home-globe { filter: drop-shadow(8px 8px 0 var(--text)); }

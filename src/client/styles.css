@@ -342,6 +342,9 @@ input[aria-invalid="true"] { border-color: var(--warn); }
   .time-bar-fill { transition: background-color 0.3s; }
 }
 .conn-badge { border: 3px solid var(--text); border-radius: 0; }
+/* floating version (lobby, projector): bottom-left, clear of the round prompt in the header */
+.conn-badge:not(.inline) { top: auto; bottom: 14px; left: 14px; transform: none; }
+.conn-badge.inline { position: static; transform: none; display: inline-block; margin: 0 0 0.5em; }
 .step .block { border: 3px solid var(--text); border-radius: 0; }
 .step-1 .block { background: var(--mustard); }
 .step-2 .block { background: var(--teal-tint); }

@@ -117,7 +117,6 @@ function PlayInner({ code }: { code: string }) {
 
   return (
     <div className="play">
-      <ConnBadge status={conn.status} />
       <header className="play-bar">
         <div className="round">Round {state.roundIndex + 1}/{state.totalRounds}</div>
         <div className="prompt">
@@ -146,6 +145,7 @@ function PlayInner({ code }: { code: string }) {
 
       <footer className="play-foot">
         <p className="sr-only" aria-live="polite">{announcement}</p>
+        <ConnBadge status={conn.status} inline />
         {conn.error && <p className="error">{conn.error}</p>}
         {phase === "question" && offline && pin && !you.locked && (
           <p className="hint">Reconnecting… your pin will be sent as soon as you're back online.</p>

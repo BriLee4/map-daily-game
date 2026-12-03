@@ -85,9 +85,17 @@ export function rankPlayers(players: PublicPlayer[]) {
 export const fmt = (n: number) => n.toLocaleString();
 export const km = (n: number) => (n === 0 ? "Inside!" : `${n.toLocaleString()} km away`);
 
-export function ConnBadge({ status }: { status: string }) {
+/**
+ * Connection warning. On the student's round screen it sits inside the footer (`inline`), next to
+ * the action it affects, instead of floating over the "Find X" prompt.
+ */
+export function ConnBadge({ status, inline }: { status: string; inline?: boolean }) {
   if (status === "open") return null;
-  return <div className="conn-badge">{status === "closed" ? "Disconnected" : "Connecting…"}</div>;
+  return (
+    <div className={`conn-badge ${inline ? "inline" : ""}`} role="status">
+      {status === "closed" ? "Disconnected" : "Connecting…"}
+    </div>
+  );
 }
 
 export function ordinal(n: number) {

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import type { Position } from "../../shared/geo";
+import { MAX_SCORE, type Position } from "../../shared/geo";
 import { AVATARS, LIMITS } from "../../shared/protocol";
 import { ConnBadge, fmt, km, Leaderboard, ordinal, TimeBar, Timer } from "../components/bits";
 import { Globe, type GlobeResultLine } from "../components/Globe";
@@ -62,7 +62,7 @@ function PlayInner({ code }: { code: string }) {
     return (
       <div className="page final-student">
         <p className="eyebrow">Game over</p>
-        <h1>You finished {ordinal(you.rank)}</h1>
+        <h1>You finished {ordinal(you.rank)} of {state.players.length}</h1>
         <p className="big-score">{fmt(you.score)} pts</p>
         <Leaderboard players={state.players} highlightId={you.id} limit={5} />
         <button className="btn" onClick={() => navigate("/")}>Done</button>
@@ -76,9 +76,13 @@ function PlayInner({ code }: { code: string }) {
       <header className="play-bar">
         <div className="round">Round {state.roundIndex + 1}/{state.totalRounds}</div>
         <div className="prompt">
-          <span className="find">Find</span> <strong>{state.country?.name}</strong>
+          {phase === "reveal" ? (
+            <><span className="find">It's</span> <strong>{state.country?.name}</strong><strong>!</strong></>
+          ) : (
+            <><span className="find">Find</span> <strong>{state.country?.name}</strong></>
+          )}
         </div>
-        {phase === "question" ? <Timer seconds={seconds} total={state.timerSeconds} /> : <div className="score-chip">{fmt(you.score)}</div>}
+        {phase === "question" ? <Timer seconds={seconds} total={state.timerSeconds} /> : <div className="score-chip">{fmt(you.score)} pts</div>}
         {phase === "question" && <TimeBar seconds={seconds} total={state.timerSeconds} />}
       </header>
 
@@ -97,24 +101,35 @@ function PlayInner({ code }: { code: string }) {
       <footer className="play-foot">
         {phase === "question" && !you.locked && (
           pin ? (
-            <button className="btn btn-primary btn-lg" onClick={() => send({ t: "lock" })}>Lock in guess</button>
+            <>
+              <button className="btn btn-primary btn-lg" onClick={() => send({ t: "lock" })}>Lock in guess</button>
+              <p className="foot-note">Your pin counts even if you don't lock in. Locking in means you're done.</p>
+            </>
           ) : (
             <p className="hint">Tap the globe to drop your pin</p>
           )
         )}
         {phase === "question" && you.locked && <p className="hint">Locked in! Waiting for the others…</p>}
-        {phase === "heatmap" && <p className="hint">{you.guess ? "Here's where everyone guessed. Waiting for the reveal…" : "Time's up! Here's where everyone guessed."}</p>}
+        {phase === "heatmap" && (
+          <p className="hint">
+            {you.guess
+              ? you.locked
+                ? "Here's where everyone guessed. Watch the board for the answer…"
+                : "Round over. Your pin counted! Here's where everyone guessed…"
+              : "Round over. You didn't drop a pin this time. Here's where everyone guessed…"}
+          </p>
+        )}
         {phase === "reveal" && (
           <div className="result-card">
             {you.last ? (
               <>
                 <strong>{km(you.last.km)}</strong>
-                <span>+{fmt(you.last.score)} pts</span>
+                <span>+{fmt(you.last.score)} <span className="muted">of {fmt(MAX_SCORE)} pts</span></span>
               </>
             ) : (
               <strong>No guess this round</strong>
             )}
-            <span className="muted">You're {ordinal(you.rank)} · {fmt(you.score)} total</span>
+            <span className="muted">You're {ordinal(you.rank)} of {state.players.length} · {fmt(you.score)} pts total</span>
           </div>
         )}
       </footer>

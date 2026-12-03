@@ -81,7 +81,7 @@ export default function HomeGlobe() {
         results={stage === "reveal" ? results : undefined}
       />
       <figcaption className={`home-globe-chip ${stage === "reveal" ? "revealed" : ""}`}>
-        {stage === "reveal" ? `It's ${round.name}!` : <>Find <strong>{round.name}</strong></>}
+        {stage === "reveal" ? `It's ${round.name}!` : stage === "heat" ? `${guesses.length} classmates guessed` : <>Find <strong>{round.name}</strong></>}
       </figcaption>
     </figure>
   );

@@ -29,8 +29,16 @@ export function Home() {
             autoFocus
             value={clean}
             onChange={(e) => setCode(e.target.value)}
-            placeholder="ABC123"
+            placeholder="______"
+            aria-describedby="code-help"
           />
+          <p id="code-help" className="field-help" aria-live="polite">
+            {clean.length === 0
+              ? "It's the 6-character code on the board."
+              : clean.length < 6
+                ? `${6 - clean.length} more to go`
+                : "Ready! Press Join."}
+          </p>
           <button className="btn btn-primary btn-lg" disabled={clean.length !== 6}>Join game</button>
         </form>
         <div className="home-links">

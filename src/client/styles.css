@@ -12,6 +12,7 @@
   --accent-ink: #FFF8EC;
   --good: #2F8F6B;
   --good-text: #23735A; /* green as small text: 5.4:1 on cream */
+  --wrong: #D62828;
   --warn: #C2412D;
   --mustard: #F6C94F;
   --teal-tint: #BFE3DC;
@@ -209,7 +210,7 @@ input:focus-visible, select:focus-visible { outline-offset: 2px; box-shadow: 0 0
 .matches button { appearance: none; border: 0; background: transparent; font: inherit; width: 100%; text-align: left; padding: 0.5em 0.6em; border-radius: 6px; cursor: pointer; color: var(--text); display: flex; justify-content: space-between; }
 .matches button:hover { background: var(--bg); }
 .matches li.muted { padding: 0.5em 0.6em; }
-.picked { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; max-height: 320px; overflow: auto; }
+.picked { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; max-height: 420px; overflow: auto; }
 .picked li { display: flex; justify-content: space-between; align-items: center; padding: 4px 4px 4px 10px; background: var(--bg); border-radius: 8px; }
 .picked li.muted { background: transparent; padding-left: 0; }
 .past-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
@@ -485,4 +486,62 @@ input[aria-invalid="true"] { border-color: var(--warn); }
 @keyframes stamp-in { from { transform: rotate(-12deg) scale(1.8); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) {
   .medal, .result-card .stamp { animation: none; }
+}
+
+/* ---------- quiz mode ---------- */
+.format-note { margin: -6px 0 0; font-size: 0.95rem; }
+.quiz-howto { max-width: 34ch; }
+.quiz-feedback.right strong { color: var(--good); }
+.quiz-feedback.wrong strong { color: var(--warn); }
+.quiz-done h1 { margin: 0; font-size: clamp(2rem, 8vw, 3rem); }
+.quiz-done .big-score { margin: 0; }
+.host-quiz { min-height: 100%; display: grid; grid-template-rows: auto 1fr; }
+.quiz-board { width: min(100%, 980px); margin: 0 auto; padding: 24px 16px 48px; display: grid; gap: 16px; align-content: start; }
+.quiz-board-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.quiz-progress { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; text-align: left; width: min(100%, 980px); margin-inline: auto; }
+.quiz-progress li {
+  display: grid; grid-template-columns: 2.2em minmax(0, 1.2fr) minmax(60px, 2fr) auto 5em; align-items: center; gap: 12px;
+  padding: 8px 12px; border: 2px solid var(--text); background: var(--surface);
+}
+.quiz-progress li.offline { opacity: 0.55; }
+.quiz-progress li.finished { background: var(--teal-tint); }
+.quiz-progress .rank { color: var(--accent); font-weight: 900; text-align: center; }
+.quiz-progress .name { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.quiz-progress .bar { height: 14px; border: 2px solid var(--text); background: var(--bg); position: relative; }
+.quiz-progress .bar > span { position: absolute; inset: 0 auto 0 0; background: var(--accent); transition: width 0.3s; }
+.quiz-progress .correct { color: var(--good); font-weight: 800; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.quiz-progress .score { font-weight: 800; text-align: right; font-variant-numeric: tabular-nums; }
+@media (max-width: 600px) {
+  .quiz-progress li { grid-template-columns: 2em minmax(0, 1fr) auto; row-gap: 6px; }
+  .quiz-progress .bar { grid-column: 1 / -1; grid-row: 2; }
+  .quiz-progress .correct { display: none; }
+}
+
+/* ---------- quiz lockdown ---------- */
+.lockdown-toggle { align-items: flex-start; font-weight: 700; }
+.lockdown-toggle input { margin-top: 0.3em; }
+.lockdown-toggle .muted { font-weight: 400; }
+.lockdown-lobby { display: grid; gap: 10px; justify-items: center; max-width: 36ch; padding: 12px 14px; border: 3px solid var(--text); background: var(--tag); }
+.lockdown-lobby p { margin: 0; }
+.lockdown-gate { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; padding: 16px; background: rgba(51, 37, 26, 0.7); }
+.lockdown-gate .card { width: min(100%, 420px); display: grid; gap: 12px; text-align: center; }
+.lockdown-gate h2, .lockdown-gate p { margin: 0; }
+.away-flag { margin-left: 0.5em; padding: 0.05em 0.45em; font-size: 0.8em; font-weight: 800; color: var(--warn); border: 2px solid var(--warn); white-space: nowrap; }
+.away-flag.now { color: #fff; background: var(--warn); animation: away-pulse 1.2s ease-in-out infinite; }
+.away-now-count { color: var(--warn); font-size: 1rem; }
+@keyframes away-pulse { 50% { opacity: 0.55; } }
+@media (prefers-reduced-motion: reduce) { .away-flag.now { animation: none; } }
+
+/* ---------- past games: as tall as the "New game" card, scrolling inside ---------- */
+/* contain: size stops the list from setting the row's height, so the row is as tall as the
+   New game card and Past games stretches to match it (never shorter than min-height). */
+.host-grid { align-items: stretch; }
+/* a little taller than the New game form needs, so both cards have some breathing room */
+.host-grid > .create { align-self: start; min-height: 600px; align-content: start; }
+.past { contain: size; min-height: 600px; display: flex; flex-direction: column; gap: 10px; }
+.past > h2 { margin: 0; flex: none; }
+.past-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding-right: 6px; }
+@media (max-width: 860px) {
+  /* stacked: no card beside it to match, so cap the height instead */
+  .past { contain: none; min-height: 0; max-height: 70vh; max-height: 70dvh; }
 }

@@ -65,7 +65,7 @@ export default {
 
         if (path === "/api/host/games" && request.method === "GET") {
           const { results } = await env.DB.prepare(
-            `SELECT id, code, label, created_at, finished_at, mode, timer_seconds, country_ids, player_count
+            `SELECT id, code, label, created_at, finished_at, mode, format, timer_seconds, country_ids, player_count
              FROM games WHERE owner_email = ? ORDER BY created_at DESC LIMIT 100`,
           ).bind(email).all();
           return json({ games: results });
@@ -202,8 +202,10 @@ async function createSet(request: Request, env: Env, email: string): Promise<Res
 }
 
 async function createGame(request: Request, env: Env, email: string): Promise<Response> {
-  const body = await readJson<{ mode?: string; countryIds?: unknown; rounds?: unknown; timerSeconds?: unknown; label?: unknown }>(request);
+  const body = await readJson<{ mode?: string; format?: unknown; lockdown?: unknown; countryIds?: unknown; rounds?: unknown; timerSeconds?: unknown; label?: unknown }>(request);
   if (body instanceof Response) return body;
+  const format = body.format ?? "live";
+  if (format !== "live" && format !== "quiz") return err("format must be 'live' or 'quiz'");
   const timerSeconds = Math.round(Number(body.timerSeconds));
   if (!(timerSeconds >= LIMITS.minTimer && timerSeconds <= LIMITS.maxTimer))
     return err(`Timer must be ${LIMITS.minTimer}–${LIMITS.maxTimer} seconds`);
@@ -222,7 +224,7 @@ async function createGame(request: Request, env: Env, email: string): Promise<Re
     return err("mode must be 'random' or 'custom'");
   }
 
-  const settings: GameSettings = { mode: body.mode, countryIds, timerSeconds };
+  const settings: GameSettings = { format, mode: body.mode, countryIds, timerSeconds, lockdown: format === "quiz" && body.lockdown === true };
   const countries = countryIds.map((id) => {
     const f = BY_ID.get(id)!;
     return { id, name: f.properties.name, geometry: f.geometry };
@@ -239,12 +241,12 @@ async function createGame(request: Request, env: Env, email: string): Promise<Re
 
 async function gameDetail(env: Env, email: string, id: string, csv: boolean): Promise<Response> {
   const game = await env.DB.prepare(`SELECT * FROM games WHERE id = ? AND owner_email = ?`).bind(id, email).first<{
-    id: string; code: string; created_at: number; country_ids: string;
+    id: string; code: string; created_at: number; country_ids: string; format: string;
   }>();
   if (!game) return err("Not found", 404);
   const { results: players } = await env.DB.prepare(
-    `SELECT rank, player_name, total_score, round_scores FROM game_players WHERE game_id = ? ORDER BY rank, player_name`,
-  ).bind(id).all<{ rank: number; player_name: string; total_score: number; round_scores: string }>();
+    `SELECT rank, player_name, total_score, round_scores, away_count FROM game_players WHERE game_id = ? ORDER BY rank, player_name`,
+  ).bind(id).all<{ rank: number; player_name: string; total_score: number; round_scores: string; away_count: number }>();
   const countryNames = (JSON.parse(game.country_ids) as string[]).map((c) => BY_ID.get(c)?.properties.name ?? c);
 
   if (!csv) return json({ game: { ...game, countries: countryNames }, players });
@@ -254,9 +256,19 @@ async function gameDetail(env: Env, email: string, id: string, csv: boolean): Pr
     // quote, and neutralise spreadsheet formula injection from nicknames
     return `"${(/^[=+\-@\t\r]/.test(s) ? "'" + s : s).replace(/"/g, '""')}"`;
   };
-  const header = ["Rank", "Nickname", "Total", ...countryNames.flatMap((n, i) => [`R${i + 1} ${n} score`, `R${i + 1} km`])];
+  const quiz = game.format === "quiz";
+  const header = quiz
+    ? ["Rank", "Nickname", "Total", "Correct", "Times left quiz", ...countryNames.flatMap((n) => [`${n} correct`, `${n} seconds`, `${n} score`])]
+    : ["Rank", "Nickname", "Total", ...countryNames.flatMap((n, i) => [`R${i + 1} ${n} score`, `R${i + 1} km`])];
   const lines = [header.map(q).join(",")];
   for (const p of players) {
+    if (quiz) {
+      const rounds = JSON.parse(p.round_scores) as ({ score: number; correct: boolean; seconds: number } | null)[];
+      const right = rounds.filter((r) => r?.correct).length;
+      lines.push([p.rank, p.player_name, p.total_score, right, p.away_count,
+        ...rounds.flatMap((r): (string | number)[] => (r ? [r.correct ? "yes" : "no", r.seconds, r.score] : ["", "", ""]))].map(q).join(","));
+      continue;
+    }
     const rounds = JSON.parse(p.round_scores) as ({ score: number; km: number } | null)[];
     lines.push([p.rank, p.player_name, p.total_score, ...rounds.flatMap((r): (string | number)[] => (r ? [r.score, r.km] : ["", ""]))].map(q).join(","));
   }

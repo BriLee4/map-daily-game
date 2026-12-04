@@ -1,16 +1,20 @@
 import { DurableObject } from "cloudflare:workers";
 import { scoreGuess, type CountryGeometry, type Position } from "../shared/geo";
+import { quizScore } from "../shared/quiz";
 import {
   AVATARS,
   DEFAULT_AVATAR,
   LIMITS,
+  type AwayReason,
   type ClientMessage,
   type GameSettings,
   type Phase,
   type PublicPlayer,
   type PublicState,
+  type QuizAnswer,
   type RoundResult,
   type ServerMessage,
+  type YouQuiz,
   type YouState,
 } from "../shared/protocol";
 
@@ -40,6 +44,21 @@ interface Player {
   avatar?: string;
   joinedAt: number;
   rounds: Record<number, PlayerRound>;
+  /** quiz format: this student's own run through the countries */
+  quiz?: PlayerQuiz;
+  /** lockdown quizzes: times the student left the quiz; `since` is set while they are away */
+  away?: { count: number; since: number | null; reasons: AwayReason[] };
+}
+
+interface PlayerQuiz {
+  /** country indexes in the order this student gets them (shuffled per student) */
+  order: number[];
+  /** position in `order` of the current question; order.length when finished */
+  pos: number;
+  /** when the current question was shown to the student */
+  startedAt: number;
+  /** keyed by country index (not position), so results line up across students */
+  answers: Record<number, QuizAnswer>;
 }
 
 interface GameState {
@@ -113,11 +132,11 @@ export class Party extends DurableObject<Env> {
     await this.save();
     await this.ctx.storage.setAlarm(now + LOBBY_TTL_MS);
     await this.env.DB.prepare(
-      `INSERT INTO games (id, code, owner_email, created_at, mode, timer_seconds, country_ids, label)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO games (id, code, owner_email, created_at, mode, timer_seconds, country_ids, label, format)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
       .bind(this.state.gameId, p.code, this.state.ownerEmail, now, p.settings.mode,
-        p.settings.timerSeconds, JSON.stringify(p.settings.countryIds), p.label ?? null)
+        p.settings.timerSeconds, JSON.stringify(p.settings.countryIds), p.label ?? null, this.format())
       .run();
     return true;
   }
@@ -162,6 +181,8 @@ export class Party extends DurableObject<Env> {
       }
     } else {
       // Known player reconnecting, or host: everyone's "connected" status may change.
+      const p = key ? this.playerByKey(key) : undefined;
+      if (p && this.expireQuizQuestion(p)) await this.save();
       this.broadcast();
     }
     return new Response(null, { status: 101, webSocket: client });
@@ -235,7 +256,8 @@ export class Party extends DurableObject<Env> {
     switch (msg.t) {
       case "start":
         if (s.phase !== "lobby") return;
-        await this.startRound(0);
+        if (this.format() === "quiz") await this.startQuiz();
+        else await this.startRound(0);
         return;
       case "endRound":
         if (s.phase === "question") await this.closeRound();
@@ -276,6 +298,46 @@ export class Party extends DurableObject<Env> {
         this.broadcast();
         return;
     }
+  }
+
+  private async startQuiz(): Promise<void> {
+    const s = this.state!;
+    s.phase = "quiz";
+    const now = Date.now();
+    for (const p of Object.values(s.players)) this.initQuiz(p, now);
+    await this.save();
+    this.broadcast();
+  }
+
+  private initQuiz(p: Player, now: number): void {
+    const order = this.state!.settings.countryIds.map((_, i) => i);
+    for (let i = order.length - 1; i > 0; i--) {
+      const j = crypto.getRandomValues(new Uint32Array(1))[0] % (i + 1);
+      [order[i], order[j]] = [order[j], order[i]];
+    }
+    p.quiz = { order, pos: 0, startedAt: now, answers: {} };
+  }
+
+  private quizLimitMs(): number {
+    return this.state!.settings.timerSeconds * 1000;
+  }
+
+  /** Country index of the player's open (unanswered) question, or null. */
+  private openQuestion(p: Player): number | null {
+    const q = p.quiz;
+    if (this.state!.phase !== "quiz" || !q || q.pos >= q.order.length) return null;
+    const idx = q.order[q.pos];
+    return q.answers[idx] ? null : idx;
+  }
+
+  /** Record a timeout if the player's question ran out while they were away. Returns true if it did. */
+  private expireQuizQuestion(p: Player, now = Date.now()): boolean {
+    const idx = this.openQuestion(p);
+    if (idx === null) return false;
+    const limit = this.quizLimitMs();
+    if (now <= p.quiz!.startedAt + limit + GUESS_GRACE_MS) return false;
+    p.quiz!.answers[idx] = { pickedId: null, correct: false, ms: limit, score: 0 };
+    return true;
   }
 
   private async startRound(i: number): Promise<void> {
@@ -329,13 +391,18 @@ export class Party extends DurableObject<Env> {
       this.env.DB.prepare(`DELETE FROM game_players WHERE game_id = ?`).bind(s.gameId),
       ...board.map(({ player, score, rank }) =>
         this.env.DB.prepare(
-          `INSERT INTO game_players (game_id, rank, player_name, total_score, round_scores) VALUES (?, ?, ?, ?, ?)`,
+          `INSERT INTO game_players (game_id, rank, player_name, total_score, round_scores, away_count) VALUES (?, ?, ?, ?, ?, ?)`,
         ).bind(
           s.gameId, rank, player.name, score,
           JSON.stringify(Array.from({ length: rounds }, (_, i) => {
+            if (player.quiz) {
+              const a = player.quiz.answers[i];
+              return a ? { score: a.score, correct: a.correct, seconds: Math.round(a.ms / 100) / 10 } : null;
+            }
             const r = player.rounds[i];
             return r && r.score !== undefined ? { score: r.score, km: r.km } : null;
           })),
+          player.away?.count ?? 0,
         ),
       ),
     ];
@@ -359,12 +426,61 @@ export class Party extends DurableObject<Env> {
       if (!name) throw new Error("Please enter a nickname.");
       const avatar = (AVATARS as readonly string[]).includes(msg.avatar ?? "") ? msg.avatar! : DEFAULT_AVATAR;
       p = { id: crypto.randomUUID().slice(0, 8), key, name, avatar, joinedAt: Date.now(), rounds: {} };
+      if (s.phase === "quiz") this.initQuiz(p, Date.now()); // late joiners start straight away
       s.players[p.id] = p;
       await this.save();
       this.broadcast();
       return;
     }
     if (!p) return this.send(ws, { t: "needName" });
+
+    if (msg.t === "quizAnswer") {
+      const now = Date.now();
+      if (this.expireQuizQuestion(p, now)) {
+        await this.save();
+        return this.broadcast();
+      }
+      const idx = this.openQuestion(p);
+      if (idx === null) return;
+      const country = (await this.getCountries())[idx];
+      const pickedId = typeof msg.countryId === "string" ? msg.countryId.slice(0, 8) : null;
+      const ms = Math.max(0, now - p.quiz!.startedAt);
+      const correct = pickedId === country.id;
+      p.quiz!.answers[idx] = { pickedId, correct, ms, score: quizScore(correct, ms, this.quizLimitMs()) };
+      await this.save();
+      this.broadcast(); // the teacher's progress board and the leaderboard change
+      return;
+    }
+
+    if (msg.t === "away" || msg.t === "back") {
+      // Only counted while the student is mid-quiz; leaving after finishing is fine.
+      if (!s.settings.lockdown || s.phase !== "quiz" || !p.quiz || p.quiz.pos >= p.quiz.order.length) return;
+      const a = (p.away ??= { count: 0, since: null, reasons: [] });
+      if (msg.t === "away") {
+        if (a.since !== null) return;
+        a.count++;
+        a.since = Date.now();
+        const reason: AwayReason = msg.reason === "tab" || msg.reason === "fullscreen" ? msg.reason : "focus";
+        if (a.reasons.length < 50) a.reasons.push(reason);
+      } else {
+        if (a.since === null) return;
+        a.since = null;
+      }
+      await this.save();
+      this.broadcast();
+      return;
+    }
+
+    if (msg.t === "quizNext") {
+      const q = p.quiz;
+      if (s.phase !== "quiz" || !q || q.pos >= q.order.length || !q.answers[q.order[q.pos]]) return;
+      q.pos++;
+      q.startedAt = Date.now();
+      await this.save();
+      if (q.pos >= q.order.length) this.broadcast(); // "finished" shows on the teacher's screen
+      else this.sendState(ws);
+      return;
+    }
 
     if (msg.t === "guess") {
       if (s.phase !== "question" || !s.endsAt || Date.now() > s.endsAt + GUESS_GRACE_MS) return;
@@ -407,6 +523,10 @@ export class Party extends DurableObject<Env> {
 
   // ---------------------------------------------------------------- state helpers
 
+  private format(): "live" | "quiz" {
+    return this.state!.settings.format === "quiz" ? "quiz" : "live";
+  }
+
   private async save(): Promise<void> {
     await this.ctx.storage.put("state", this.state);
   }
@@ -447,6 +567,8 @@ export class Party extends DurableObject<Env> {
   /** Score that is visible right now: rounds are only counted once revealed. */
   private visibleScore(p: Player): number {
     const s = this.state!;
+    // Quiz scores are live: each student already sees their own result straight after answering.
+    if (p.quiz) return Object.values(p.quiz.answers).reduce((t, a) => t + a.score, 0);
     let total = 0;
     for (const [i, r] of Object.entries(p.rounds)) {
       const idx = Number(i);
@@ -477,6 +599,13 @@ export class Party extends DurableObject<Env> {
       connected: connected.has(p.key),
       answered: !!p.rounds[ri],
       locked: !!p.rounds[ri]?.locked,
+      ...(p.away && { away: { count: p.away.count, now: p.away.since !== null && connected.has(p.key) } }),
+      ...(p.quiz && {
+        progress: {
+          done: Object.keys(p.quiz.answers).length,
+          correct: Object.values(p.quiz.answers).filter((a) => a.correct).length,
+        },
+      }),
     }));
     const afterQuestion = s.phase === "heatmap" || s.phase === "reveal";
     const heat = afterQuestion
@@ -497,6 +626,8 @@ export class Party extends DurableObject<Env> {
     }
     return {
       code: s.code,
+      format: this.format(),
+      lockdown: !!s.settings.lockdown,
       phase: s.phase,
       locked: s.locked,
       roundIndex: ri,
@@ -525,13 +656,39 @@ export class Party extends DurableObject<Env> {
       last: revealed && r && r.score !== undefined ? { km: r.km!, score: r.score, nearest: r.nearest! } : null,
       rank,
       history:
-        s.phase === "final"
+        s.phase === "final" && this.format() === "live"
           ? Array.from({ length: Math.max(0, s.roundIndex + 1) }, (_, i) => {
               const pr = p.rounds[i];
               const scored = pr && pr.score !== undefined;
               return { country: this.countries?.[i]?.name ?? "", km: scored ? pr.km! : null, score: scored ? pr.score! : 0 };
             })
           : undefined,
+      quiz: this.youQuiz(p),
+      awayCount: p.away?.count ?? 0,
+    };
+  }
+
+  private youQuiz(p: Player): YouQuiz | null {
+    const q = p.quiz;
+    const countries = this.countries;
+    if (!q || !countries) return null;
+    const s = this.state!;
+    const total = q.order.length;
+    const done = q.pos >= total;
+    const idx = done ? null : q.order[q.pos];
+    const answer = idx === null ? undefined : q.answers[idx];
+    const history = q.order.slice(0, q.pos + (answer ? 1 : 0)).map((i) => ({ ...q.answers[i], name: countries[i].name }));
+    return {
+      index: Math.min(q.pos, total),
+      total,
+      timerSeconds: s.settings.timerSeconds,
+      done,
+      correct: Object.values(q.answers).filter((a) => a.correct).length,
+      question: idx !== null && !answer && s.phase === "quiz"
+        ? { name: countries[idx].name, endsAt: q.startedAt + this.quizLimitMs() }
+        : null,
+      feedback: idx !== null && answer ? { ...answer, name: countries[idx].name, answerId: countries[idx].id } : null,
+      history,
     };
   }
 
@@ -545,7 +702,7 @@ export class Party extends DurableObject<Env> {
     if (!s) return;
     // Country info for the current round comes from the cached list (sync if already loaded).
     const c = this.countries?.[s.roundIndex];
-    if (s.roundIndex >= 0 && !this.countries) {
+    if ((s.roundIndex >= 0 || this.format() === "quiz") && !this.countries) {
       void this.getCountries().then(() => this.broadcast(only));
       return;
     }

@@ -6,6 +6,8 @@ import { Globe, type GlobeResultLine } from "../components/Globe";
 import { forgetIdentity, lastAvatar, lastName, playerKey, rememberAvatar, rememberName } from "../lib/identity";
 import { navigate } from "../lib/router";
 import { useCountdown, useParty } from "../lib/useParty";
+import { enterFullscreen, fullscreenSupported } from "../lib/lockdown";
+import { QuizPlay } from "./QuizPlay";
 
 export function Play({ code }: { code: string }) {
   const [found, setFound] = useState<"looking" | "missing" | "ended" | "offline" | "ok">("looking");
@@ -66,6 +68,7 @@ function PlayInner({ code }: { code: string }) {
   if (!state || !you) return <Center>Connecting…</Center>;
 
   const phase = state.phase;
+  if (phase === "quiz") return <QuizPlay conn={conn} you={you} lockdown={state.lockdown} />;
   const canGuess = phase === "question" && !you.locked && seconds > 0;
   const pin = localPin ?? you.guess;
   // shown on the globe straight away, confirmed once the server echoes it back
@@ -79,17 +82,28 @@ function PlayInner({ code }: { code: string }) {
         <ConnBadge status={conn.status} />
         <div className="big-avatar" aria-hidden="true">{you.avatar}</div>
         <h1 className="big-name">{you.name}</h1>
-        <p>You're in! Waiting for your teacher to start…</p>
+        <p>You're in! Waiting for your teacher to start{state.format === "quiz" ? " the quiz" : ""}…</p>
+        {state.format === "quiz" && (
+          <p className="muted quiz-howto">Go at your own pace: click each country on the globe, then submit. Faster right answers score more.</p>
+        )}
+        {state.lockdown && (
+          <div className="lockdown-lobby">
+            <p><strong>Lockdown quiz:</strong> stay in full screen on this tab. Your teacher sees if you leave.</p>
+            {fullscreenSupported() && <button className="btn btn-primary" onClick={enterFullscreen}>Go full screen now</button>}
+          </div>
+        )}
         <p className="muted">{state.players.length} player{state.players.length === 1 ? "" : "s"} joined</p>
-        <section className="how-to" aria-labelledby="how-to-title">
-          <h2 id="how-to-title">How to play</h2>
-          <ol>
-            <li>Find the country on the globe. Drag to turn it; pinch or scroll to zoom.</li>
-            <li>Tap to drop your pin. You can move it until time runs out.</li>
-            <li>Inside the border scores {fmt(MAX_SCORE)}. The closer you get, the more points.</li>
-          </ol>
-          <p>Between rounds, watch the board for everyone's guesses and the answer.</p>
-        </section>
+        {state.format !== "quiz" && (
+          <section className="how-to" aria-labelledby="how-to-title">
+            <h2 id="how-to-title">How to play</h2>
+            <ol>
+              <li>Find the country on the globe. Drag to turn it; pinch or scroll to zoom.</li>
+              <li>Tap to drop your pin. You can move it until time runs out.</li>
+              <li>Inside the border scores {fmt(MAX_SCORE)}. The closer you get, the more points.</li>
+            </ol>
+            <p>Between rounds, watch the board for everyone's guesses and the answer.</p>
+          </section>
+        )}
         <button
           className="btn btn-ghost btn-sm"
           onClick={() => {
@@ -111,6 +125,7 @@ function PlayInner({ code }: { code: string }) {
         </div>
         <h1>You finished {ordinal(you.rank)} of {state.players.length}</h1>
         <p className="big-score">{fmt(you.score)} pts</p>
+        {you.quiz && <p className="muted">{you.quiz.correct} / {you.quiz.total} correct</p>}
         {you.history && you.history.length > 0 && <Recap rounds={you.history} />}
         <h2 className="final-board-title">Top of the class</h2>
         <Leaderboard players={state.players} highlightId={you.id} limit={5} />

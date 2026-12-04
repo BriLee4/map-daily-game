@@ -17,7 +17,8 @@
     "test:protocol": "node tests/protocol.mjs",
     "test:e2e": "node tests/e2e.cjs",
     "test:class": "node tests/class20.cjs",
-    "test:abuse": "node tests/abuse.mjs"
+    "test:abuse": "node tests/abuse.mjs",
+    "test:quiz": "node tests/quiz.mjs"
   },
   "dependencies": {
     "@fontsource/bitter": "^5.3.0",

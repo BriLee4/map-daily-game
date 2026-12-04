@@ -125,7 +125,9 @@ input:focus-visible, select:focus-visible { outline-offset: 2px; box-shadow: 0 0
 
 /* ---------- timer ---------- */
 .timer { position: relative; width: 56px; height: 56px; display: grid; place-items: center; font-weight: 800; font-size: 1.25rem; }
-.timer svg { position: absolute; inset: 0; transform: rotate(-90deg); }
+/* overflow visible: the ring's centerline sits at r=15.9 of an 18-unit half-box, so the thick
+   (5-unit) stroke of the last ten seconds reaches past the viewBox and would be shaved flat */
+.timer svg { position: absolute; inset: 0; transform: rotate(-90deg); overflow: visible; }
 .timer-track { fill: none; stroke: var(--line); stroke-width: 3.2; }
 .timer-fill { fill: none; stroke: var(--accent); stroke-width: 3.2; stroke-linecap: round; transition: stroke-dasharray 0.2s linear; }
 .timer.urgent { color: var(--warn); }
@@ -272,7 +274,16 @@ h1, h2 { line-height: 1.35; }
 .btn:hover:not(:disabled) { border-color: var(--text); }
 .btn:active:not(:disabled) { transform: translate(3px, 3px); box-shadow: 1px 1px 0 var(--text); }
 .btn-primary, .btn-primary:hover:not(:disabled) { border-color: var(--text); }
-.btn-ghost { box-shadow: none; border-color: transparent; }
+.btn-ghost { box-shadow: none; border-color: transparent; position: relative; }
+/* ghost buttons grow their ink border on hover: a box tucked in around the label expands out to
+   the button's edge (the transparent border's footprint, so nothing shifts) */
+.btn-ghost:hover:not(:disabled) { border-color: transparent; }
+.btn-ghost::after {
+  content: ""; position: absolute; inset: -3px; pointer-events: none;
+  border: 3px solid var(--text); opacity: 0; transform: scale(0.82, 0.6);
+  transition: transform 0.3s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.12s ease-out;
+}
+.btn-ghost:hover:not(:disabled)::after { opacity: 1; transform: none; }
 .btn:disabled { opacity: 0.6; }
 input, select { border: 3px solid var(--text); border-radius: 0; background: var(--surface); }
 .code-input { font-weight: 800; }
@@ -348,6 +359,7 @@ input[aria-invalid="true"] { border-color: var(--warn); }
   /* keep the colour change (it carries meaning), drop the growth and the thump */
   .timer, .timer.urgent { transform: none; transition: none; }
   .timer.urgent span { animation: none; }
+  .btn-ghost::after { transition: none; }
   .time-bar-fill { transition: background-color 0.3s; }
 }
 .conn-badge { border: 3px solid var(--text); border-radius: 0; }

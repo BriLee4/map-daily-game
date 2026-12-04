@@ -123,15 +123,14 @@ function baseStyle(countries: CountryCollection, decorative = false): StyleSpeci
           "heatmap-intensity": ["interpolate", ["linear"], ["zoom"], 0, 1.6, 6, 2],
           "heatmap-radius": ["interpolate", ["linear"], ["zoom"], 0, 30, 4, 45, 8, 70],
           "heatmap-opacity": 0.85,
-          // One hue, ink, from a faint smudge to a solid blot: reads on both the teal sea and the
-          // sand land, and never collides with the red answer or the green-to-red result scale.
           "heatmap-color": [
             "interpolate", ["linear"], ["heatmap-density"],
-            0, "rgba(51,37,26,0)",
-            0.12, "rgba(51,37,26,0.22)",
-            0.4, "rgba(51,37,26,0.5)",
-            0.7, "rgba(51,37,26,0.75)",
-            1, "rgba(38,26,17,0.92)",
+            0, "rgba(0,0,0,0)",
+            0.15, "#2b8a3e",
+            0.35, "#69db7c",
+            0.6, "#facc15",
+            0.8, "#f97316",
+            1, "#e03131",
           ],
         },
       },
@@ -315,8 +314,6 @@ export function Globe({ onPick, pin, pinAvatar, pinPending, heat, answerId, resu
     const map = mapRef.current;
     if (!ready || !map) return;
     const filter: FilterSpecification = ["==", ["get", "id"], answerId ?? ""];
-    // once the answer is lit, the heat steps back so the country reads first
-    map.setPaintProperty("heat", "heatmap-opacity", answerId ? 0.45 : 0.85);
     map.setFilter("answer-fill", filter);
     map.setFilter("answer-outline", filter);
     const features: GeoJSON.Feature[] = [];

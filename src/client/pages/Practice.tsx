@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { scoreGuess, type Position, type ScoredGuess } from "../../shared/geo";
 import { DEFAULT_AVATAR } from "../../shared/protocol";
-import { fmt, km } from "../components/bits";
+import { BackHome, fmt, km } from "../components/bits";
 import { Globe, type GlobeResultLine } from "../components/Globe";
 import { allCountries, getCountry, loadCountries } from "../lib/countries";
 import { lastAvatar } from "../lib/identity";
@@ -61,6 +61,7 @@ function Setup({ onStart }: { onStart: (region: string, rounds: number) => void 
   return (
     <div className="center-page">
       <div className="card practice-setup">
+        <BackHome />
         <h1>Practice on your own</h1>
 
         <fieldset className="practice-field">
@@ -89,7 +90,6 @@ function Setup({ onStart }: { onStart: (region: string, rounds: number) => void 
         <button className="btn btn-primary btn-lg" onClick={() => { safeSet("gg-practice-region", region); onStart(region, rounds); }}>
           Start practice
         </button>
-        <a className="teacher-link" href="/" onClick={(e) => { e.preventDefault(); navigate("/"); }}>← Back</a>
       </div>
     </div>
   );

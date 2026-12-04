@@ -431,7 +431,12 @@ input[aria-invalid="true"] { border-color: var(--warn); }
 .practice-setup { display: grid; gap: 1rem; width: min(100%, 460px); text-align: left; }
 .practice-setup h1 { margin: 0; font-size: clamp(1.4rem, 5vw, 1.9rem); }
 .practice-setup .eyebrow, .practice-setup p { margin: 0; }
-.practice-setup .teacher-link { margin-top: 0; justify-self: center; color: var(--muted); }
+/* back to home: top left, full-size, pulled left by its own padding + border so the arrow lines
+   up with the heading below it */
+.back-home { justify-self: start; align-self: flex-start; min-height: 48px; margin-left: calc(-1.1em - 3px); color: var(--text); font-weight: 800; font-size: 1.15rem; gap: 0.5em; }
+.back-home svg { flex: none; width: 1.1em; height: 1.1em; }
+.host-home > .back-home { margin-bottom: 4px; }
+.practice-setup > .back-home { margin-top: -0.4rem; margin-bottom: -0.4rem; }
 .practice-field { border: 0; margin: 0; padding: 0; }
 .practice-field legend { font-weight: 700; padding: 0; margin-bottom: 8px; }
 .choice-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 6px; }

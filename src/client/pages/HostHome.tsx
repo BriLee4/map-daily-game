@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { LIMITS } from "../../shared/protocol";
-import { fmt } from "../components/bits";
+import { BackHome, fmt } from "../components/bits";
 import { allCountries, getCountry, loadCountries, type CountryFeature } from "../lib/countries";
 import { navigate } from "../lib/router";
 
@@ -51,6 +51,7 @@ export function HostHome() {
 
   return (
     <div className="page host-home">
+      <BackHome />
       <header className="host-head">
         <h1>Geo Map Quiz <span className="muted">· Teacher</span></h1>
         <span className="muted">{me}</span>

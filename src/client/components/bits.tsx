@@ -1,4 +1,5 @@
 import type { PublicPlayer } from "../../shared/protocol";
+import { navigate } from "../lib/router";
 
 /**
  * Round countdown. It stays calm until 10 s, then gets louder in two steps so the end of a
@@ -101,4 +102,27 @@ export function ConnBadge({ status, inline }: { status: string; inline?: boolean
 export function ordinal(n: number) {
   const s = ["th", "st", "nd", "rd"], v = n % 100;
   return n + (s[(v - 20) % 10] || s[v] || s[0]);
+}
+
+/**
+ * "Back to home" at the top left of a page: a full-size ghost button (44px tall), with a drawn
+ * arrow, that is still a real link so middle-click and copy-link work.
+ */
+export function BackHome({ label = "Home" }: { label?: string }) {
+  return (
+    <a
+      className="btn btn-ghost back-home"
+      href="/"
+      onClick={(e) => {
+        if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
+        e.preventDefault();
+        navigate("/");
+      }}
+    >
+      <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+        <path d="M14 8H3M7.5 3.5 3 8l4.5 4.5" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="square" />
+      </svg>
+      {label}
+    </a>
+  );
 }

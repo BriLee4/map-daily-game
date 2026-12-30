@@ -1,11 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
-import { scoreGuess, type Position, type ScoredGuess } from "../../shared/geo";
-import { DEFAULT_AVATAR } from "../../shared/protocol";
 import { fmt, km } from "../components/bits";
-import { Globe, type GlobeResultLine } from "../components/Globe";
+import { SoloGame, totalScore, type SoloRound } from "../components/SoloGame";
 import { allCountries, getCountry, loadCountries } from "../lib/countries";
-import { lastAvatar } from "../lib/identity";
 import { navigate } from "../lib/router";
+import { safeGet, safeSet } from "../lib/storage";
 
 /**
  * Solo practice: no sign-in, no server. Countries come from the same random pool the live game
@@ -16,20 +14,16 @@ import { navigate } from "../lib/router";
 const WORLD = "World";
 const ROUND_CHOICES = [5, 10, 20];
 
-interface Round {
-  id: string;
-  guess: Position | null;
-  result: ScoredGuess | null;
-}
-
 export function Practice() {
   const [loaded, setLoaded] = useState(false);
   useEffect(() => void loadCountries().then(() => setLoaded(true)), []);
-  const [game, setGame] = useState<{ region: string; rounds: Round[] } | null>(null);
+  const [game, setGame] = useState<{ region: string; ids: string[] } | null>(null);
+  const [done, setDone] = useState<SoloRound[] | null>(null);
 
   if (!loaded) return <div className="center-page">Loading the globe…</div>;
-  if (!game) return <Setup onStart={(region, n) => setGame({ region, rounds: pick(region, n).map((id) => ({ id, guess: null, result: null })) })} />;
-  return <Game key={game.rounds.map((r) => r.id).join()} region={game.region} initial={game.rounds} onRestart={() => setGame(null)} />;
+  if (!game) return <Setup onStart={(region, n) => { setGame({ region, ids: pick(region, n) }); setDone(null); }} />;
+  if (done) return <Summary region={game.region} rounds={done} total={totalScore(done)} onRestart={() => setGame(null)} />;
+  return <SoloGame key={game.ids.join()} title="Practice" ids={game.ids} onDone={setDone} />;
 }
 
 function regions(): { name: string; count: number }[] {
@@ -95,71 +89,7 @@ function Setup({ onStart }: { onStart: (region: string, rounds: number) => void 
   );
 }
 
-function Game({ region, initial, onRestart }: { region: string; initial: Round[]; onRestart: () => void }) {
-  const [rounds, setRounds] = useState(initial);
-  const [i, setI] = useState(0);
-  const [pin, setPin] = useState<Position | null>(null);
-  const avatar = useMemo(() => lastAvatar() ?? DEFAULT_AVATAR, []);
-  const total = rounds.reduce((s, r) => s + (r.result?.score ?? 0), 0);
-  const done = i >= rounds.length;
-
-  if (done) return <Summary region={region} rounds={rounds} total={total} onRestart={onRestart} />;
-
-  const round = rounds[i];
-  const country = getCountry(round.id)!;
-  const checked = round.result !== null;
-
-  const check = () => {
-    if (!pin) return;
-    const result = scoreGuess(pin, country.geometry);
-    setRounds((rs) => rs.map((r, j) => (j === i ? { ...r, guess: pin, result } : r)));
-  };
-  const next = () => { setPin(null); setI(i + 1); };
-
-  const results: GlobeResultLine[] = checked
-    ? [{ guess: round.guess!, nearest: round.result!.nearest, score: round.result!.score, mine: true, avatar }]
-    : [];
-
-  return (
-    <div className="play">
-      <header className="play-bar">
-        <div className="round">Practice · {i + 1}/{rounds.length}</div>
-        <div className="prompt"><span className="find">Find</span> <strong>{country.properties.name}</strong></div>
-        <div className="score-chip">{fmt(total)}</div>
-      </header>
-
-      <Globe
-        className="play-globe"
-        onPick={checked ? undefined : setPin}
-        pin={checked ? null : pin}
-        pinAvatar={avatar}
-        answerId={checked ? round.id : null}
-        results={results}
-        focus={checked ? [round.guess!] : null}
-        resetKey={checked ? undefined : i}
-      />
-
-      <footer className="play-foot">
-        {!checked && (pin
-          ? <button className="btn btn-primary btn-lg" onClick={check}>Check my guess</button>
-          : <p className="hint">Tap the globe to drop your pin</p>)}
-        {checked && (
-          <div className="practice-result">
-            <div className="result-card">
-              <strong>{km(round.result!.km)}</strong>
-              <span>+{fmt(round.result!.score)} pts</span>
-            </div>
-            <button className="btn btn-primary btn-lg" onClick={next} autoFocus>
-              {i + 1 >= rounds.length ? "See my results" : "Next country"}
-            </button>
-          </div>
-        )}
-      </footer>
-    </div>
-  );
-}
-
-function Summary({ region, rounds, total, onRestart }: { region: string; rounds: Round[]; total: number; onRestart: () => void }) {
+function Summary({ region, rounds, total, onRestart }: { region: string; rounds: SoloRound[]; total: number; onRestart: () => void }) {
   const [prevBest] = useState(() => getBest(region, rounds.length));
   useEffect(() => {
     if (prevBest === null || total > prevBest) setBest(region, rounds.length, total);
@@ -177,8 +107,8 @@ function Summary({ region, rounds, total, onRestart }: { region: string; rounds:
         {rounds.map((r) => (
           <li key={r.id}>
             <span>{getCountry(r.id)?.properties.name}</span>
-            <span className="muted">{r.result ? km(r.result.km) : "skipped"}</span>
-            <strong>{fmt(r.result?.score ?? 0)}</strong>
+            <span className="muted">{km(r.result.km)}</span>
+            <strong>{fmt(r.result.score)}</strong>
           </li>
         ))}
       </ol>
@@ -189,12 +119,6 @@ function Summary({ region, rounds, total, onRestart }: { region: string; rounds:
 }
 
 // ---- per-device best scores (a convenience; may be unavailable in private windows)
-function safeGet(k: string): string | null {
-  try { return localStorage.getItem(k); } catch { return null; }
-}
-function safeSet(k: string, v: string) {
-  try { localStorage.setItem(k, v); } catch { /* ignore */ }
-}
 const bestKey = (region: string, n: number) => `gg-practice-best:${region}:${n}`;
 function getBest(region: string, n: number): number | null {
   const v = safeGet(bestKey(region, n));

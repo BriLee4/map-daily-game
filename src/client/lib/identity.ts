@@ -1,18 +1,5 @@
 // Students have no accounts: a random per-browser key lets them rejoin after a refresh.
-function safeGet(k: string): string | null {
-  try {
-    return localStorage.getItem(k);
-  } catch {
-    return null;
-  }
-}
-function safeSet(k: string, v: string) {
-  try {
-    localStorage.setItem(k, v);
-  } catch {
-    /* private mode: key only lives for this tab */
-  }
-}
+import { safeGet, safeSet } from "./storage";
 
 let memoryKey: string | null = null;
 export function playerKey(): string {

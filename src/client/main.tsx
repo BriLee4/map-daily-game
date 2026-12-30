@@ -9,6 +9,10 @@ import "@fontsource/bitter/700.css";
 import "@fontsource/bitter/800.css";
 import "@fontsource/bitter/900.css";
 import "./styles.css";
+import "./styles/learn.css";
+import "./styles/daily.css";
+import "./styles/teacher.css";
+import "./styles/polish.css";
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

@@ -1,6 +1,10 @@
 import countriesData from "../shared/countries.json";
 import type { CountryGeometry } from "../shared/geo";
+import { getFacts, type Difficulty } from "../shared/facts";
+import { countPool, filterPool } from "../shared/filter";
 import { LIMITS, type GameSettings } from "../shared/protocol";
+import { LEGACY_USA } from "../shared/pool";
+import { buildReport, isScored, type RoundEntry } from "../shared/report";
 import { authenticateTeacher } from "./auth";
 import type { InitParams } from "./party";
 
@@ -12,7 +16,12 @@ interface CountryFeature {
 }
 const COUNTRIES = (countriesData as unknown as { features: CountryFeature[] }).features;
 const BY_ID = new Map(COUNTRIES.map((f) => [f.properties.id, f]));
-const POOL = COUNTRIES.filter((f) => f.properties.pool);
+/** Name for an id that may come from an old game: the United States used to be one round. */
+const placeName = (id: string) => BY_ID.get(id)?.properties.name ?? (id === LEGACY_USA ? "United States" : id);
+const POOL = COUNTRIES.filter((f) => f.properties.pool).map(({ properties: { id, continent } }) => ({
+  id, continent, difficulty: getFacts(id)?.difficulty ?? (3 as const),
+}));
+const POOL_COUNTS = countPool(POOL);
 
 const CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"; // no 0/O, 1/I/L
 const CODE_RE = /^[A-HJ-NP-Z2-9]{6}$/;
@@ -100,7 +109,7 @@ export default {
         return err("Not found", 404);
       }
 
-      if (path === "/api/countries/pool-size") return json({ pool: POOL.length, all: COUNTRIES.length });
+      if (path === "/api/countries/pool-size") return json({ pool: POOL.length, all: COUNTRIES.length, counts: POOL_COUNTS });
       return err("Not found", 404);
     } catch (e) {
       console.error(e);
@@ -157,12 +166,13 @@ function cleanLabel(v: unknown): string {
 }
 
 function validCountryIds(v: unknown): string[] | string {
-  if (!Array.isArray(v)) return "Pick at least one country";
+  if (!Array.isArray(v)) return "Pick at least one place";
   const ids = v.map(String);
-  if (ids.length < LIMITS.minRounds || ids.length > LIMITS.maxRounds) return `Pick ${LIMITS.minRounds}–${LIMITS.maxRounds} countries`;
+  if (ids.length < LIMITS.minRounds || ids.length > LIMITS.maxRounds) return `Pick ${LIMITS.minRounds}–${LIMITS.maxRounds} places`;
+  if (ids.includes(LEGACY_USA)) return "The United States is now played as separate states. Remove it and pick the states you want.";
   const unknown = ids.find((id) => !BY_ID.has(id));
-  if (unknown) return `Unknown country id ${unknown}`;
-  if (new Set(ids).size !== ids.length) return "Each country can only be used once";
+  if (unknown) return `Unknown place id ${unknown}`;
+  if (new Set(ids).size !== ids.length) return "Each place can only be used once";
   return ids;
 }
 
@@ -202,7 +212,7 @@ async function createSet(request: Request, env: Env, email: string): Promise<Res
 }
 
 async function createGame(request: Request, env: Env, email: string): Promise<Response> {
-  const body = await readJson<{ mode?: string; countryIds?: unknown; rounds?: unknown; timerSeconds?: unknown; label?: unknown }>(request);
+  const body = await readJson<{ mode?: string; countryIds?: unknown; rounds?: unknown; timerSeconds?: unknown; label?: unknown; continent?: unknown; difficulty?: unknown }>(request);
   if (body instanceof Response) return body;
   const timerSeconds = Math.round(Number(body.timerSeconds));
   if (!(timerSeconds >= LIMITS.minTimer && timerSeconds <= LIMITS.maxTimer))
@@ -217,7 +227,14 @@ async function createGame(request: Request, env: Env, email: string): Promise<Re
     const rounds = Math.round(Number(body.rounds));
     if (!(rounds >= LIMITS.minRounds && rounds <= LIMITS.maxRounds))
       return err(`Rounds must be ${LIMITS.minRounds}–${LIMITS.maxRounds}`);
-    countryIds = sample(POOL, rounds).map((f) => f.properties.id);
+    const continent = body.continent ?? null, difficulty = body.difficulty ?? null;
+    if (continent !== null && !(typeof continent === "string" && Object.hasOwn(POOL_COUNTS, continent))) return err("Unknown region");
+    if (difficulty !== null && difficulty !== 1 && difficulty !== 2 && difficulty !== 3) return err("Difficulty must be 1, 2 or 3");
+    const matching = filterPool(POOL, { continent, difficulty: difficulty as Difficulty | null }, random);
+    if (matching.length === 0) return err("No places match. Try another region or difficulty.");
+    if (rounds > matching.length)
+      return err(matching.length === 1 ? "Only 1 place matches, so play 1 round" : `Only ${matching.length} places match, so play at most ${matching.length} rounds`);
+    countryIds = sample(matching, rounds);
   } else {
     return err("mode must be 'random' or 'custom'");
   }
@@ -245,9 +262,11 @@ async function gameDetail(env: Env, email: string, id: string, csv: boolean): Pr
   const { results: players } = await env.DB.prepare(
     `SELECT rank, player_name, total_score, round_scores FROM game_players WHERE game_id = ? ORDER BY rank, player_name`,
   ).bind(id).all<{ rank: number; player_name: string; total_score: number; round_scores: string }>();
-  const countryNames = (JSON.parse(game.country_ids) as string[]).map((c) => BY_ID.get(c)?.properties.name ?? c);
+  const countries = (JSON.parse(game.country_ids) as string[]).map((c) => ({ id: c, name: placeName(c) }));
+  const countryNames = countries.map((c) => c.name);
+  const entries = players.map((p) => JSON.parse(p.round_scores) as RoundEntry[]);
 
-  if (!csv) return json({ game: { ...game, countries: countryNames }, players });
+  if (!csv) return json({ game: { ...game, countries: countryNames }, players, report: buildReport(countries, entries) });
 
   const q = (v: unknown) => {
     const s = String(v ?? "");
@@ -256,10 +275,11 @@ async function gameDetail(env: Env, email: string, id: string, csv: boolean): Pr
   };
   const header = ["Rank", "Nickname", "Total", ...countryNames.flatMap((n, i) => [`R${i + 1} ${n} score`, `R${i + 1} km`])];
   const lines = [header.map(q).join(",")];
-  for (const p of players) {
-    const rounds = JSON.parse(p.round_scores) as ({ score: number; km: number } | null)[];
-    lines.push([p.rank, p.player_name, p.total_score, ...rounds.flatMap((r): (string | number)[] => (r ? [r.score, r.km] : ["", ""]))].map(q).join(","));
-  }
+  // Blank = this student didn't guess. Rounds that never counted say so instead of looking like misses.
+  const cells = (e: RoundEntry): (string | number)[] =>
+    e === null ? ["", ""] : isScored(e) ? [e.score, e.km] : [{ skipped: "skipped", notPlayed: "not played", nobody: "" }[e.none], ""];
+  players.forEach((p, i) =>
+    lines.push([p.rank, p.player_name, p.total_score, ...entries[i].flatMap(cells)].map(q).join(",")));
   const date = new Date(game.created_at).toISOString().slice(0, 10);
   return new Response(lines.join("\r\n"), {
     headers: {
@@ -274,10 +294,12 @@ function randomCode(): string {
   return Array.from(bytes, (b) => CODE_ALPHABET[b % CODE_ALPHABET.length]).join("");
 }
 
+const random = () => crypto.getRandomValues(new Uint32Array(1))[0] / 2 ** 32;
+
 function sample<T>(arr: T[], n: number): T[] {
   const a = arr.slice();
   for (let i = a.length - 1; i > 0; i--) {
-    const j = crypto.getRandomValues(new Uint32Array(1))[0] % (i + 1);
+    const j = Math.floor(random() * (i + 1));
     [a[i], a[j]] = [a[j], a[i]];
   }
   return a.slice(0, Math.min(n, a.length));

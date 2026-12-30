@@ -1,10 +1,10 @@
 import type { PublicPlayer } from "../../shared/protocol";
 
-export function Timer({ seconds, total }: { seconds: number; total: number }) {
+export function Timer({ seconds, total, paused = false }: { seconds: number; total: number; paused?: boolean }) {
   const pct = total > 0 ? Math.min(100, (seconds / total) * 100) : 0;
-  const urgent = seconds <= 5;
+  const urgent = !paused && seconds <= 5;
   return (
-    <div className={`timer ${urgent ? "urgent" : ""}`} role="timer" aria-label={`${seconds} seconds left`}>
+    <div className={`timer ${urgent ? "urgent" : ""} ${paused ? "paused" : ""}`} role="timer" aria-label={`${paused ? "Paused, " : ""}${seconds} seconds left`}>
       <svg viewBox="0 0 36 36" aria-hidden="true">
         <circle className="timer-track" cx="18" cy="18" r="15.9" />
         <circle className="timer-fill" cx="18" cy="18" r="15.9" strokeDasharray={`${pct} 100`} />
@@ -43,7 +43,9 @@ export function Leaderboard({
             <span className="avatar" aria-hidden="true">{p.avatar}</span> {p.name}
             {!p.connected && <span className="offline" title="Disconnected"> ·offline</span>}
           </span>
-          {roundScores && <span className="delta">{roundScores.has(p.id) ? `+${fmt(roundScores.get(p.id)!)}` : "—"}</span>}
+          {roundScores && (roundScores.has(p.id)
+            ? <span className="delta">+{fmt(roundScores.get(p.id)!)}</span>
+            : <span className="delta none">no guess</span>)}
           <span className="score">{fmt(p.score)}</span>
           {onKick && (
             <button className="icon-btn" onClick={() => onKick(p)} aria-label={`Remove ${p.name}`} title="Remove">

@@ -1,10 +1,24 @@
 import { useEffect, useMemo, useState } from "react";
+import type { Difficulty } from "../../shared/facts";
+import { countMatches, type PoolCounts, type PoolFilter } from "../../shared/filter";
+import { LEGACY_USA, US_REGION } from "../../shared/pool";
 import { LIMITS } from "../../shared/protocol";
+import type { RoundReport } from "../../shared/report";
+import { ClassReport } from "../components/ClassReport";
+import { useConfirm } from "../components/ConfirmDialog";
 import { fmt } from "../components/bits";
 import { allCountries, getCountry, loadCountries, type CountryFeature } from "../lib/countries";
 import { navigate } from "../lib/router";
 
 const TIMERS = [15, 20, 30, 45, 60, 90, 120];
+const DIFFICULTIES: { value: Difficulty | null; label: string }[] = [
+  { value: null, label: "Any difficulty" },
+  { value: 1, label: "Well known" },
+  { value: 2, label: "Medium" },
+  { value: 3, label: "Hard to place" },
+];
+/** An unfinished game can be reopened for this long; then the server cleans it up (see party.ts). */
+const LIVE_MS = 12 * 60 * 60 * 1000;
 
 interface CountrySet {
   id: string;
@@ -17,6 +31,21 @@ interface CountrySet {
 interface Draft {
   mode: "random" | "custom";
   picked: string[];
+  /** where a list that was filled in for the teacher came from */
+  note?: string;
+}
+
+/** Older games and saved sets can still hold the United States as one country, which isn't playable any more. */
+function draftOf(ids: string[], what: string): Draft {
+  const picked = ids.filter((id) => id !== LEGACY_USA).slice(0, LIMITS.maxRounds);
+  const usNote = ids.includes(LEGACY_USA) ? " The United States was left out: it's now played as separate states, so add the ones you want." : "";
+  return { mode: "custom", picked, note: `Loaded ${what}.${usNote || " Change the list if you like, then create the game."}` };
+}
+
+/** "Replay the hardest" on a game's final screen links here with ?countries=FRA,MNG. */
+function draftFromUrl(): Draft {
+  const ids = new URLSearchParams(location.search).get("countries")?.split(",").filter((id) => /^[A-Z0-9-]{2,8}$/.test(id)) ?? [];
+  return ids.length ? draftOf([...new Set(ids)], "the hardest places from your last game") : { mode: "random", picked: [] };
 }
 
 interface PastGame {
@@ -32,7 +61,11 @@ interface PastGame {
 }
 
 export function HostHome() {
-  const [draft, setDraft] = useState<Draft>({ mode: "random", picked: [] });
+  const [draft, setDraft] = useState<Draft>(draftFromUrl);
+  useEffect(() => {
+    if (location.search) navigate("/host", true); // so a refresh doesn't bring the list back
+  }, []);
+  const [games, setGames] = useState<PastGame[] | null>(null);
   const [me, setMe] = useState<string | null>(null);
   const [authError, setAuthError] = useState<string | null>(null);
   useEffect(() => {
@@ -40,6 +73,15 @@ export function HostHome() {
       .then(async (r) => (r.ok ? setMe((await r.json()).email) : setAuthError((await r.json()).error ?? "Not signed in")))
       .catch(() => setAuthError("Couldn't reach the server"));
   }, []);
+  useEffect(() => {
+    fetch("/api/host/games").then(async (r) => setGames(r.ok ? (await r.json()).games : [])).catch(() => setGames([]));
+  }, []);
+  const isLive = (g: PastGame) => !g.finished_at && g.created_at > Date.now() - LIVE_MS;
+  const live = games?.filter(isLive) ?? [];
+  const reuse = (d: Draft) => {
+    setDraft(d);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
 
   if (authError)
     return (
@@ -53,14 +95,22 @@ export function HostHome() {
         <h1>Geo Map Quiz <span className="muted">· Teacher</span></h1>
         <span className="muted">{me}</span>
       </header>
+      {live.length > 0 && (
+        <section className="card live-games">
+          <h2>{live.length === 1 ? "Game in progress" : "Games in progress"}</h2>
+          <ul>
+            {live.map((g) => (
+              <li key={g.id}>
+                <span><strong className="live-code">{g.code}</strong> <span className="muted">{g.label ? `${g.label} · ` : ""}{date(g)}</span></span>
+                <button className="btn btn-primary" onClick={() => navigate(`/host/party/${g.code}`)}>Back to game</button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       <div className="host-grid">
         <CreateGame draft={draft} setDraft={setDraft} />
-        <PastGames
-          onReuse={(ids) => {
-            setDraft({ mode: "custom", picked: ids.slice(0, LIMITS.maxRounds) });
-            window.scrollTo({ top: 0, behavior: "smooth" });
-          }}
-        />
+        <PastGames games={games && games.filter((g) => !isLive(g))} setGames={setGames} onReuse={reuse} />
       </div>
     </div>
   );
@@ -69,8 +119,17 @@ export function HostHome() {
 function CreateGame({ draft, setDraft }: { draft: Draft; setDraft: (f: (d: Draft) => Draft) => void }) {
   const { mode, picked } = draft;
   const setMode = (m: Draft["mode"]) => setDraft((d) => ({ ...d, mode: m }));
-  const setPicked = (f: (p: string[]) => string[]) => setDraft((d) => ({ ...d, picked: f(d.picked) }));
-  const [rounds, setRounds] = useState(5);
+  const setPicked = (f: (p: string[]) => string[]) => setDraft((d) => ({ ...d, picked: f(d.picked), note: undefined }));
+  const [wantedRounds, setRounds] = useState(5);
+  const [filter, setFilter] = useState<PoolFilter>({ continent: null, difficulty: null });
+  const [pool, setPool] = useState<PoolCounts | null>(null);
+  useEffect(() => {
+    // Without the counts the form still works; the server checks the numbers anyway.
+    fetch("/api/countries/pool-size").then(async (r) => r.ok && setPool((await r.json()).counts)).catch(() => {});
+  }, []);
+  const matching = pool && countMatches(pool, filter);
+  const maxRounds = Math.min(LIMITS.maxRounds, matching ?? LIMITS.maxRounds);
+  const rounds = Math.min(wantedRounds, maxRounds);
   const [timer, setTimer] = useState(30);
   const [label, setLabel] = useState("");
   const [busy, setBusy] = useState(false);
@@ -83,7 +142,7 @@ function CreateGame({ draft, setDraft }: { draft: Draft; setDraft: (f: (d: Draft
       const r = await fetch("/api/host/games", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ mode, rounds, timerSeconds: timer, countryIds: picked, label }),
+        body: JSON.stringify({ mode, rounds, timerSeconds: timer, countryIds: picked, label, ...filter }),
       });
       const body = await r.json();
       if (!r.ok) throw new Error(body.error ?? "Couldn't create the game");
@@ -100,18 +159,43 @@ function CreateGame({ draft, setDraft }: { draft: Draft; setDraft: (f: (d: Draft
     <section className="card create">
       <h2>New game</h2>
       <div className="seg" role="tablist">
-        <button role="tab" aria-selected={mode === "random"} className={mode === "random" ? "on" : ""} onClick={() => setMode("random")}>Random countries</button>
-        <button role="tab" aria-selected={mode === "custom"} className={mode === "custom" ? "on" : ""} onClick={() => setMode("custom")}>Pick countries</button>
+        <button role="tab" aria-selected={mode === "random"} className={mode === "random" ? "on" : ""} onClick={() => setMode("random")}>Random places</button>
+        <button role="tab" aria-selected={mode === "custom"} className={mode === "custom" ? "on" : ""} onClick={() => setMode("custom")}>Pick places</button>
       </div>
 
       {mode === "random" ? (
-        <label className="field">
-          <span>Rounds: <strong>{rounds}</strong></span>
-          <input type="range" min={LIMITS.minRounds} max={LIMITS.maxRounds} value={rounds} onChange={(e) => setRounds(+e.target.value)} />
-        </label>
+        <>
+          <div className="filters">
+            <label className="field">
+              <span>Where</span>
+              <select value={filter.continent ?? ""} onChange={(e) => setFilter((f) => ({ ...f, continent: e.target.value || null }))}>
+                <option value="">Whole world</option>
+                {Object.keys(pool ?? {}).sort().map((c) => <option key={c}>{c}</option>)}
+              </select>
+            </label>
+            <label className="field">
+              <span>Difficulty</span>
+              <select value={filter.difficulty ?? ""} onChange={(e) => setFilter((f) => ({ ...f, difficulty: e.target.value ? (+e.target.value as Difficulty) : null }))}>
+                {DIFFICULTIES.map((d) => <option key={d.label} value={d.value ?? ""}>{d.label}</option>)}
+              </select>
+            </label>
+          </div>
+          {matching !== null && (
+            <p className={matching ? "muted pool-note" : "error pool-note"} role="status">
+              {matching === 0
+                ? "No places match. Try another region or difficulty."
+                : `${matching === 1 ? "1 place matches" : `${matching} places match`}${matching < LIMITS.maxRounds ? `, so up to ${plural(matching, "round")}` : ""}.`}
+            </p>
+          )}
+          <label className="field">
+            <span>Rounds: <strong>{rounds}</strong></span>
+            <input type="range" min={LIMITS.minRounds} max={Math.max(maxRounds, LIMITS.minRounds)} value={rounds} disabled={maxRounds <= 1} onChange={(e) => setRounds(+e.target.value)} />
+          </label>
+        </>
       ) : (
         <>
-          <SavedSets picked={picked} load={(ids) => setPicked(() => ids)} />
+          {draft.note && <p className="draft-note" role="status">{draft.note}</p>}
+          <SavedSets picked={picked} load={(ids, name) => setDraft(() => draftOf(ids, `the set "${name}"`))} />
           <CountryPicker picked={picked} setPicked={setPicked} />
         </>
       )}
@@ -137,11 +221,12 @@ function CreateGame({ draft, setDraft }: { draft: Draft; setDraft: (f: (d: Draft
 }
 
 /** Load a saved country list into the picker, or save the current one. */
-function SavedSets({ picked, load }: { picked: string[]; load: (ids: string[]) => void }) {
+function SavedSets({ picked, load }: { picked: string[]; load: (ids: string[], name: string) => void }) {
   const [sets, setSets] = useState<CountrySet[] | null>(null);
   const [saving, setSaving] = useState(false);
   const [name, setName] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [ask, confirmDialog] = useConfirm();
   useEffect(() => {
     fetch("/api/host/sets").then(async (r) => setSets(r.ok ? (await r.json()).sets : []));
   }, []);
@@ -161,21 +246,21 @@ function SavedSets({ picked, load }: { picked: string[]; load: (ids: string[]) =
   };
 
   const remove = async (set: CountrySet) => {
-    if (!confirm(`Delete the saved set "${set.name}"?`)) return;
     const r = await fetch(`/api/host/sets/${set.id}`, { method: "DELETE" });
     if (r.ok) setSets((s) => s?.filter((x) => x.id !== set.id) ?? null);
   };
 
   return (
     <div className="sets">
+      {confirmDialog}
       {sets && sets.length > 0 && (
         <ul className="set-list" aria-label="Saved sets">
           {sets.map((set) => (
             <li key={set.id}>
-              <button className="set-load" onClick={() => load(JSON.parse(set.country_ids))} title="Load into the list below">
-                {set.name} <span className="muted">{plural(JSON.parse(set.country_ids).length, "country", "countries")}</span>
+              <button className="set-load" onClick={() => load(JSON.parse(set.country_ids), set.name)} title="Load into the list below">
+                {set.name} <span className="muted">{plural(JSON.parse(set.country_ids).length, "place")}</span>
               </button>
-              <button className="icon-btn" onClick={() => remove(set)} aria-label={`Delete saved set ${set.name}`}>×</button>
+              <button className="icon-btn" onClick={() => ask({ title: "Delete this set?", body: set.name, action: "Delete", onConfirm: () => void remove(set) })} aria-label={`Delete saved set ${set.name}`}>×</button>
             </li>
           ))}
         </ul>
@@ -210,7 +295,7 @@ function CountryPicker({ picked, setPicked }: { picked: string[]; setPicked: (f:
       if (c.properties.pool) by.set(c.properties.continent, [...(by.get(c.properties.continent) ?? []), c.properties.id]);
     }
     return [...by]
-      .filter(([name]) => name.toLowerCase().split(" ").some((w) => w.startsWith(s)) || name.toLowerCase().startsWith(s))
+      .filter(([name]) => name.toLowerCase().split(" ").some((w) => w.startsWith(s)) || name.toLowerCase().startsWith(s) || (name === US_REGION && s === "usa"))
       .map(([name, ids]) => ({ name, ids: ids.filter((id) => !picked.includes(id)) }))
       .filter((c) => c.ids.length > 0);
   }, [s, loaded, picked]);
@@ -220,6 +305,7 @@ function CountryPicker({ picked, setPicked }: { picked: string[]; setPicked: (f:
     return allCountries()
       .filter((c) => !picked.includes(c.properties.id))
       .filter((c) => !s || c.properties.name.toLowerCase().includes(s))
+      .sort((a, b) => +b.properties.name.toLowerCase().startsWith(s) - +a.properties.name.toLowerCase().startsWith(s))
       .slice(0, 8);
   }, [s, loaded, picked]);
 
@@ -231,8 +317,8 @@ function CountryPicker({ picked, setPicked }: { picked: string[]; setPicked: (f:
     setPicked((p) => [...p, ...chosen]);
     setQ("");
     setNote(chosen.length < ids.length
-      ? `${name} has ${ids.length} countries, but a game is at most ${LIMITS.maxRounds} rounds, so ${chosen.length} were picked at random.`
-      : `Added ${plural(chosen.length, "country", "countries")} from ${name}, in random order.`);
+      ? `There are ${ids.length} places to add from ${inText(name)}, but a game is at most ${LIMITS.maxRounds} rounds, so ${chosen.length} were picked at random.`
+      : `Added ${plural(chosen.length, "place")} from ${inText(name)}, in random order.`);
   };
 
   const move = (i: number, d: number) =>
@@ -247,22 +333,26 @@ function CountryPicker({ picked, setPicked }: { picked: string[]; setPicked: (f:
   return (
     <div className="picker">
       <input
-        placeholder={loaded ? "Search a country or continent…" : "Loading countries…"}
+        placeholder={loaded ? "Search a country, US state or continent…" : "Loading places…"}
         value={q}
         onChange={(e) => setQ(e.target.value)}
         onKeyDown={(e) => {
           if (e.key !== "Enter" || room <= 0) return;
-          if (continents[0]) addContinent(continents[0].name, continents[0].ids);
+          // "united" + Enter means a country such as United Kingdom, not all of the United States
+          const exact = continents.find((c) => c.name.toLowerCase() === s);
+          const named = !exact && matches.find((c) => c.properties.name.toLowerCase().startsWith(s));
+          if (named) addOne(named.properties.id);
+          else if (continents[0]) addContinent(continents[0].name, continents[0].ids);
           else if (matches[0]) addOne(matches[0].properties.id);
         }}
-        aria-label="Search countries or continents"
+        aria-label="Search countries, US states or continents"
       />
       {q && (
         <ul className="matches">
           {continents.map((c) => (
             <li key={c.name}>
               <button className="continent" disabled={room <= 0} onClick={() => addContinent(c.name, c.ids)}>
-                <span>Add all of <strong>{c.name}</strong></span> <span className="muted">{plural(c.ids.length, "country", "countries")}</span>
+                <span>Add all of <strong>{inText(c.name)}</strong></span> <span className="muted">{plural(c.ids.length, "place")}</span>
               </button>
             </li>
           ))}
@@ -294,20 +384,21 @@ function CountryPicker({ picked, setPicked }: { picked: string[]; setPicked: (f:
             </span>
           </li>
         ))}
-        {picked.length === 0 && <li className="muted">Each country you add becomes one round, in order.</li>}
+        {picked.length === 0 && <li className="muted">Each place you add becomes one round, in order.</li>}
       </ol>
     </div>
   );
 }
 
-function PastGames({ onReuse }: { onReuse: (countryIds: string[]) => void }) {
-  const [games, setGames] = useState<PastGame[] | null>(null);
+function PastGames({ games, setGames, onReuse }: {
+  games: PastGame[] | null;
+  setGames: React.Dispatch<React.SetStateAction<PastGame[] | null>>;
+  onReuse: (d: Draft) => void;
+}) {
   const [open, setOpen] = useState<string | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  useEffect(() => {
-    fetch("/api/host/games").then(async (r) => setGames(r.ok ? (await r.json()).games : []));
-  }, []);
+  const [ask, confirmDialog] = useConfirm();
 
   const rename = async (g: PastGame, label: string) => {
     setError(null);
@@ -323,7 +414,6 @@ function PastGames({ onReuse }: { onReuse: (countryIds: string[]) => void }) {
   };
 
   const remove = async (g: PastGame) => {
-    if (!confirm(`Delete "${title(g)}" and its results? This can't be undone.`)) return;
     setError(null);
     const r = await fetch(`/api/host/games/${g.id}`, { method: "DELETE" });
     if (!r.ok) return setError((await r.json()).error ?? "Couldn't delete the game");
@@ -333,9 +423,10 @@ function PastGames({ onReuse }: { onReuse: (countryIds: string[]) => void }) {
   return (
     <section className="card past">
       <h2>Past games</h2>
+      {confirmDialog}
       {error && <p className="error">{error}</p>}
       {!games && <p className="muted">Loading…</p>}
-      {games?.length === 0 && <p className="muted">No games yet.</p>}
+      {games?.length === 0 && <p className="muted">No finished games yet.</p>}
       <ul className="past-list">
         {games?.map((g) => {
           const ids = JSON.parse(g.country_ids) as string[];
@@ -354,15 +445,14 @@ function PastGames({ onReuse }: { onReuse: (countryIds: string[]) => void }) {
                   </div>
                 </div>
                 <div className="row-actions">
-                  {!g.finished_at && <button className="btn btn-sm" onClick={() => navigate(`/host/party/${g.code}`)}>Open</button>}
-                  {g.finished_at && <button className="btn btn-sm" onClick={() => setOpen(open === g.id ? null : g.id)}>{open === g.id ? "Hide" : "Results"}</button>}
+                  {g.finished_at && <button className="btn btn-sm" aria-expanded={open === g.id} onClick={() => setOpen(open === g.id ? null : g.id)}>{open === g.id ? "Hide" : "Results"}</button>}
                   {g.finished_at && <a className="btn btn-sm" href={`/api/host/games/${g.id}.csv`}>CSV</a>}
-                  <button className="btn btn-sm" onClick={() => onReuse(ids)} title="Start a new game with the same countries">Reuse</button>
+                  <button className="btn btn-sm" onClick={() => onReuse(draftOf(ids, `the places from ${title(g)}`))} title="Start a new game with the same places">Reuse</button>
                   <button className="btn btn-sm btn-ghost" onClick={() => setEditing(g.id)}>Rename</button>
-                  {g.finished_at && <button className="btn btn-sm btn-ghost danger" onClick={() => remove(g)}>Delete</button>}
+                  {g.finished_at && <button className="btn btn-sm btn-ghost danger" onClick={() => ask({ title: "Delete this game?", body: `${title(g)} and its results are deleted for good.`, action: "Delete", onConfirm: () => void remove(g) })}>Delete</button>}
                 </div>
               </div>
-              {open === g.id && <GameResults id={g.id} />}
+              {open === g.id && <GameResults id={g.id} onReplay={(hard) => onReuse(draftOf(hard, `the hardest places from ${title(g)}`))} />}
             </li>
           );
         })}
@@ -383,15 +473,18 @@ function LabelEditor({ initial, onSave, onCancel }: { initial: string; onSave: (
   );
 }
 
-function GameResults({ id }: { id: string }) {
-  const [data, setData] = useState<{ game: { countries: string[] }; players: { rank: number; player_name: string; total_score: number }[] } | null>(null);
+function GameResults({ id, onReplay }: { id: string; onReplay: (countryIds: string[]) => void }) {
+  const [data, setData] = useState<{ game: { countries: string[] }; players: { rank: number; player_name: string; total_score: number }[]; report: RoundReport[] } | null>(null);
+  const [failed, setFailed] = useState(false);
   useEffect(() => {
-    fetch(`/api/host/games/${id}`).then(async (r) => r.ok && setData(await r.json()));
+    fetch(`/api/host/games/${id}`).then(async (r) => (r.ok ? setData(await r.json()) : setFailed(true))).catch(() => setFailed(true));
   }, [id]);
+  if (failed) return <p className="error">Couldn't load the results. Close this and try again.</p>;
   if (!data) return <p className="muted">Loading…</p>;
   return (
     <div className="game-results">
-      <p className="muted">{data.game.countries.join(" · ")}</p>
+      <ClassReport report={data.report} onReplay={onReplay} />
+      {data.players.length === 0 && <p className="muted">Nobody was in this game when it ended.</p>}
       <ol className="leaderboard compact">
         {data.players.map((p) => (
           <li key={p.player_name}><span className="rank">{p.rank}</span><span className="name">{p.player_name}</span><span className="score">{fmt(p.total_score)}</span></li>
@@ -401,6 +494,7 @@ function GameResults({ id }: { id: string }) {
   );
 }
 
+const inText = (region: string) => (region === US_REGION ? `the ${region}` : region);
 const date = (g: PastGame) => new Date(g.created_at).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
 const title = (g: PastGame) => g.label || date(g);
 const plural = (n: number, word: string, many = `${word}s`) => `${n} ${n === 1 ? word : many}`;

@@ -245,10 +245,16 @@ async function createGame(request: Request, env: Env, email: string): Promise<Re
     return { id, name: f.properties.name, geometry: f.geometry };
   });
 
+  // Players' globes open on this region. A single hand-picked place would be given away by it, and so would
+  // a whole-world draw that happens to land in one region.
+  const regions = new Set(countryIds.map((id) => BY_ID.get(id)!.properties.continent));
+  const region = body.mode === "random" ? (body.continent as string | undefined) ?? null
+    : countryIds.length > 1 && regions.size === 1 ? [...regions][0] : null;
+
   const label = cleanLabel(body.label);
   for (let attempt = 0; attempt < 8; attempt++) {
     const code = randomCode();
-    const params: InitParams = { code, ownerEmail: email, settings, countries, label: label || null };
+    const params: InitParams = { code, ownerEmail: email, settings, countries, label: label || null, region };
     if (await env.PARTY.getByName(code).init(params)) return json({ code }, 201);
   }
   return err("Couldn't allocate a game code, try again", 503);

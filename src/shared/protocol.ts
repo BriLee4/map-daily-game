@@ -70,6 +70,8 @@ export interface PublicState {
   serverNow: number;
   /** only the name is sent before reveal so the answer id is not exposed early */
   country: { name: string } | null;
+  /** the region every round is in, so the globe can open there; null when they differ */
+  region: string | null;
   players: PublicPlayer[];
   /** anonymous guess points, sent from heatmap phase on */
   heat: Position[] | null;
@@ -81,7 +83,7 @@ export interface PublicState {
     countryId: string;
     results: RoundResult[];
   } | null;
-  /** class results per country, final screen only and only sent to the host */
+  /** class results per place, final screen only and only sent to the host */
   report: RoundReport[] | null;
 }
 

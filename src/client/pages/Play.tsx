@@ -1,11 +1,13 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { Position } from "../../shared/geo";
-import { AVATARS, LIMITS, type RecapRound } from "../../shared/protocol";
+import { AVATARS, LIMITS, type PublicState, type RecapRound, type YouState } from "../../shared/protocol";
 import { CountryFacts } from "../components/CountryFacts";
-import { ConnBadge, fmt, km, Leaderboard, ordinal, Timer } from "../components/bits";
+import { ConnBadge, CountUp, fmt, km, Leaderboard, ordinal, Timer } from "../components/bits";
 import { Globe, type GlobeResultLine } from "../components/Globe";
+import { SoundButton } from "../components/SoundButton";
 import { lastAvatar, lastName, playerKey, rememberAvatar, rememberName } from "../lib/identity";
 import { navigate } from "../lib/router";
+import { useSound, useTick } from "../lib/sound";
 import { useParty, useRoundClock } from "../lib/useParty";
 
 export function Play({ code }: { code: string }) {
@@ -40,6 +42,18 @@ function PlayInner({ code }: { code: string }) {
     [you?.last, you?.guess, you?.avatar],
   );
 
+  const sound = useSound("student");
+  const phaseNow = state?.phase;
+  useTick(sound, seconds, phaseNow === "question" && !paused);
+  const lastPhase = useRef(phaseNow);
+  useEffect(() => {
+    const before = lastPhase.current;
+    lastPhase.current = phaseNow;
+    if (!before || before === phaseNow) return; // just opened the page
+    if (phaseNow === "reveal") sound.play({ name: "reveal", score: you?.last?.score ?? 0 });
+    if (phaseNow === "final" && state!.roundIndex >= 0) sound.play({ name: "finish" });
+  }, [phaseNow]);
+
   if (conn.fatal) return <Center><h2>{conn.fatal}</h2><button className="btn" onClick={() => navigate("/")}>Home</button></Center>;
   if (conn.needName) return <NameForm onSubmit={(name, avatar) => send({ t: "join", name, avatar })} error={conn.error} />;
   if (!state || !you) return <Center>Connecting…</Center>;
@@ -47,6 +61,11 @@ function PlayInner({ code }: { code: string }) {
   const phase = state.phase;
   const canGuess = phase === "question" && !you.locked && !paused && seconds > 0 && conn.status === "open";
   const pin = localPin ?? you.guess;
+  const lock = () => {
+    if (!canGuess || !pin) return;
+    send({ t: "lock" });
+    sound.play({ name: "lock" });
+  };
 
   if (phase === "lobby")
     return (
@@ -57,6 +76,7 @@ function PlayInner({ code }: { code: string }) {
         <h1 className="big-name">{you.name}</h1>
         <p>Waiting for your teacher to start…</p>
         <p className="muted">{state.players.length} player{state.players.length === 1 ? "" : "s"} joined</p>
+        <SoundButton sound={sound} />
       </Center>
     );
 
@@ -81,16 +101,22 @@ function PlayInner({ code }: { code: string }) {
     <div className="play">
       <ConnBadge status={conn.status} />
       <header className="play-bar">
-        <div className="round">Round {state.roundIndex + 1}/{state.totalRounds}</div>
+        <div className="bar-left"><div className="round">Round {state.roundIndex + 1}/{state.totalRounds}</div></div>
         <div className="prompt">
           <span className="find">Find</span> <strong>{state.country?.name}</strong>
         </div>
-        {phase === "question" ? <Timer seconds={seconds} total={total} paused={paused} /> : <div className="score-chip">{fmt(you.score)}</div>}
+        <div className="bar-right">
+          {phase === "question"
+            ? <Timer seconds={seconds} total={total} paused={paused} />
+            : <div className="score-chip" title="Points so far"><CountUp value={you.score} from={you.score - (you.last?.score ?? 0)} /></div>}
+          <SoundButton sound={sound} />
+        </div>
       </header>
+      <p className="sr-only" role="status">{announcement(state, you)}</p>
 
       <Globe
         className="play-globe"
-        onPick={canGuess ? (p) => { setLocalPin(p); send({ t: "guess", lng: p[0], lat: p[1] }); } : undefined}
+        onPick={canGuess ? (p) => { setLocalPin(p); send({ t: "guess", lng: p[0], lat: p[1] }); sound.play({ name: "pin" }); } : undefined}
         pin={phase === "reveal" ? null : pin}
         pinAvatar={you.avatar}
         heat={phase === "heatmap" || phase === "reveal" ? state.heat : null}
@@ -98,6 +124,8 @@ function PlayInner({ code }: { code: string }) {
         results={results}
         focus={phase === "heatmap" ? state.heat : phase === "reveal" && you.guess ? [you.guess] : null}
         resetKey={phase === "question" ? state.roundIndex : undefined}
+        startRegion={state.region}
+        submit={{ key: "l", does: "locks it in", run: lock }}
       />
 
       {paused && <p className="paused-banner" role="status">Paused</p>}
@@ -113,7 +141,7 @@ function PlayInner({ code }: { code: string }) {
         )}
         {phase === "question" && !paused && !you.locked && (
           pin ? (
-            <button className="btn btn-primary btn-lg" onClick={() => send({ t: "lock" })}>Lock in guess</button>
+            <button className="btn btn-primary btn-lg" onClick={lock}>Lock in guess</button>
           ) : (
             <p className="hint">Tap the globe to drop your pin</p>
           )
@@ -126,7 +154,7 @@ function PlayInner({ code }: { code: string }) {
               {you.last ? (
                 <>
                   <strong>{km(you.last.km)}</strong>
-                  <span>+{fmt(you.last.score)} pts</span>
+                  <span>+<CountUp value={you.last.score} /> pts</span>
                 </>
               ) : (
                 <strong>No guess this round</strong>
@@ -139,6 +167,15 @@ function PlayInner({ code }: { code: string }) {
       </footer>
     </div>
   );
+}
+
+/** What a screen reader says as the round moves on. */
+function announcement(state: PublicState, you: YouState): string {
+  const { phase, country } = state;
+  if (phase === "question") return you.locked ? "Locked in. Waiting for the others." : `Round ${state.roundIndex + 1} of ${state.totalRounds}. Find ${country?.name}.`;
+  if (phase === "heatmap") return "Guessing is over. Waiting for the reveal.";
+  if (!you.last) return `${country?.name}. No guess this round.`;
+  return `${country?.name}: ${km(you.last.km)}. ${fmt(you.last.score)} points. You're ${ordinal(you.rank)}.`;
 }
 
 /** The student's own rounds. */

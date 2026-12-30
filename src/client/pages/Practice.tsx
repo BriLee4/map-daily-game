@@ -1,22 +1,21 @@
 import { useEffect, useMemo, useState } from "react";
 import { getFacts, type Difficulty } from "../../shared/facts";
-import { collapseStates, US_REGION } from "../../shared/pool";
+import { collapseStates } from "../../shared/pool";
 import { MISS_KM, roundOptions, shuffled } from "../../shared/practice";
-import { viewAround, type View } from "../../shared/view";
-import { fmt, km } from "../components/bits";
+import { CountUp, fmt, km } from "../components/bits";
 import { SoloGame, totalScore, type SoloRound } from "../components/SoloGame";
-import { allCountries, getCountry, loadCountries, type CountryFeature } from "../lib/countries";
+import { getCountry, loadCountries } from "../lib/countries";
 import { getMisses } from "../lib/misses";
+import { inRegion, WORLD } from "../lib/regions";
 import { navigate } from "../lib/router";
 import { safeGet, safeSet } from "../lib/storage";
 
 /**
- * Solo practice: no sign-in, no server. Countries come from the same random pool the live game
+ * Solo practice: no sign-in, no server. Places come from the same random pool the live game
  * uses, scoring is the same function, and nothing leaves the browser (best scores and the list of
  * places to review are kept in localStorage).
  */
 
-const WORLD = "World";
 const ROUND_CHOICES = [5, 10, 20];
 const LEVELS: { level: Difficulty | null; name: string }[] = [
   { level: null, name: "Any" },
@@ -26,7 +25,7 @@ const LEVELS: { level: Difficulty | null; name: string }[] = [
 ];
 const levelName = (level: Difficulty | null) => LEVELS.find((l) => l.level === level)!.name;
 /** Fewer matching places than this is not much of a game, so the level is switched off. */
-const MIN_COUNTRIES = 3;
+const MIN_PLACES = 3;
 
 interface Game {
   title: string;
@@ -35,7 +34,7 @@ interface Game {
   ids: string[];
   /** rounds asked for; there may be fewer places */
   rounds: number;
-  startView?: View;
+  startRegion?: string;
   /** localStorage key of the best score, null for a review game (every one is different) */
   bestKey: string | null;
 }
@@ -53,34 +52,27 @@ export function Practice() {
   if (!loaded) return <div className="center-page">Loading the globe…</div>;
   if (!game) return <Setup onStart={start} onMisses={startMisses} />;
   if (done) return <Summary game={game} rounds={done} onRestart={() => start(null)} onMisses={() => startMisses(game.rounds)} />;
-  return <SoloGame key={game.ids.join()} title={game.title} ids={game.ids} hints startView={game.startView} onDone={setDone} />;
+  return (
+    <SoloGame
+      key={game.ids.join()}
+      title={game.title}
+      ids={game.ids}
+      hints
+      startRegion={game.startRegion}
+      onDone={setDone}
+      onLeave={() => start(null)}
+      leaveNote={{ title: "Leave this game?", body: "Your points from this game are lost. Places to review stay saved.", action: "Leave", cancel: "Keep playing" }}
+    />
+  );
 }
 
 /** The review list, without any id the map no longer has. */
 const knownMisses = () => getMisses().filter((id) => getCountry(id));
 
-function inRegion(region: string): CountryFeature[] {
-  return allCountries().filter((c) => c.properties.pool && (region === WORLD || c.properties.continent === region));
-}
 function matching(region: string, level: Difficulty | null): string[] {
   const all = inRegion(region).map((c) => c.properties.id);
   const ids = level === null ? all : all.filter((id) => getFacts(id)?.difficulty === level);
   return region === WORLD ? collapseStates(ids, Math.random) : ids;
-}
-
-/**
- * Frames the whole region, not just the countries picked, so the opening view gives nothing away.
- * Built from label points (mid-country), as Russia and France reach far outside their region; the extra
- * margin keeps the outer coasts in view. The United States opens on the lower 48: Alaska and Hawaii are a
- * drag away.
- */
-function regionView(region: string): View | undefined {
-  if (region === WORLD) return undefined;
-  const places = inRegion(region).map((c) => c.properties).filter((p) => p.id !== "US-AK" && p.id !== "US-HI");
-  const view = viewAround(places.map((p) => [p.lx, p.ly]));
-  if (!view) return undefined;
-  if (region === US_REGION) return { ...view, radiusKm: view.radiusKm + 200, halfHeightKm: 1800 };
-  return { ...view, radiusKm: view.radiusKm + 600 };
 }
 
 function Setup({ onStart, onMisses }: { onStart: (game: Game) => void; onMisses: (rounds: number) => void }) {
@@ -97,7 +89,7 @@ function Setup({ onStart, onMisses }: { onStart: (game: Game) => void; onMisses:
   const misses = useMemo(() => knownMisses().length, []);
 
   // Keep what the player asked for, but play the closest thing this region can offer.
-  const enough = (level: Difficulty | null) => matching(region, level).length >= MIN_COUNTRIES;
+  const enough = (level: Difficulty | null) => matching(region, level).length >= MIN_PLACES;
   const level = enough(wantedLevel) ? wantedLevel : null;
   const ids = matching(region, level);
   const options = roundOptions(ids.length, ROUND_CHOICES);
@@ -113,7 +105,7 @@ function Setup({ onStart, onMisses }: { onStart: (game: Game) => void; onMisses:
       label: ["Practice", region, ...(level === null ? [] : [levelName(level)])].join(" · "),
       ids: shuffled(ids).slice(0, rounds),
       rounds: wantedRounds,
-      startView: regionView(region),
+      startRegion: region,
       bestKey,
     });
   };
@@ -185,7 +177,7 @@ function Summary({ game, rounds, onRestart, onMisses }: { game: Game; rounds: So
   return (
     <div className="page final-student practice-summary">
       <p className="eyebrow">{game.label}</p>
-      <h1>{fmt(total)} pts</h1>
+      <h1><CountUp value={total} /> pts</h1>
       <p className="muted">
         out of {fmt(rounds.length * 5000)}
         {prevBest === null ? "" : total > prevBest ? " · new personal best!" : ` · your best is ${fmt(prevBest)}`}
@@ -194,8 +186,7 @@ function Summary({ game, rounds, onRestart, onMisses }: { game: Game; rounds: So
         {rounds.map((r) => (
           <li key={r.id}>
             <span>
-              {getCountry(r.id)?.properties.name}
-{" "}
+              {getCountry(r.id)?.properties.name}{" "}
               <span className="round-tags">
                 {toReview.includes(r) && <span className="round-tag review">Review</span>}
                 {r.hinted && <span className="round-tag">Hint</span>}

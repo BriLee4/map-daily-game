@@ -6,6 +6,7 @@ import { navigate, usePath } from "./lib/router";
 const Play = lazy(() => import("./pages/Play").then((m) => ({ default: m.Play })));
 const HostParty = lazy(() => import("./pages/HostParty").then((m) => ({ default: m.HostParty })));
 const Practice = lazy(() => import("./pages/Practice").then((m) => ({ default: m.Practice })));
+const Daily = lazy(() => import("./pages/Daily").then((m) => ({ default: m.Daily })));
 const HostHome = lazy(() => import("./pages/HostHome").then((m) => ({ default: m.HostHome })));
 
 export function App() {
@@ -27,5 +28,6 @@ function route(path: string) {
   if ((m = path.match(/^\/host\/party\/([A-Za-z0-9]{6})\/?$/))) return <HostParty key={m[1]} code={m[1].toUpperCase()} />;
   if (/^\/host\/?$/.test(path)) return <HostHome />;
   if (/^\/practice\/?$/.test(path)) return <Practice />;
+  if (/^\/daily\/?$/.test(path)) return <Daily />;
   return <Home />;
 }

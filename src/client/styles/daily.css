@@ -1,1 +1,78 @@
 /* ---------- daily challenge ---------- */
+.sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* home: the daily card is the headline, the class code sits right under it */
+.home-text { justify-items: stretch; width: min(100%, 440px); }
+.home-text > .muted, .daily-card p { text-wrap: balance; }
+.daily-card { background: var(--mustard); display: grid; gap: 0.5rem; padding: 1.1rem 1.3rem 1.3rem; }
+.daily-card p { margin: 0; }
+.daily-card h2 { margin: 0; font-size: clamp(1.05rem, 5vw, 1.45rem); }
+.daily-card.done { background: var(--teal-tint); }
+.daily-card .muted { color: var(--text); }
+.daily-card .btn { margin-top: 0.3rem; }
+.daily-date { margin: 0; }
+.daily-score { font-size: 1.9rem; line-height: 1.1; font-weight: 900; font-variant-numeric: tabular-nums; }
+.daily-streak { font-weight: 700; }
+.home .home-join { width: 100%; margin-top: 0.9rem; gap: 0.5rem; padding: 0.9rem 1.3rem 1.2rem; }
+.home-join-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; }
+.home-join .code-input { font-size: 1.5rem; padding: 0.35em 0.4em; letter-spacing: 0.15em; }
+.home .home-links { margin-top: 1rem; display: flex; flex-wrap: wrap; gap: 0.5rem 1.6rem; }
+@media (max-width: 760px) {
+  /* phones: the card and the code box come first, the demo globe below them */
+  .home { justify-items: center; align-content: start; row-gap: 24px; }
+  .home .home-globe { order: 0; }
+  .home .logo { font-size: clamp(1.5rem, 7.2vw, 2.4rem); margin-bottom: 0; }
+  .home .home-links { justify-content: center; }
+  .daily-card, .home .home-join { text-align: left; }
+}
+
+.daily-intro { display: grid; gap: 1rem; width: min(100%, 440px); text-align: left; }
+.daily-intro h1 { margin: 0; font-size: clamp(1.15rem, 5.4vw, 1.7rem); }
+.daily-intro p { margin: 0; }
+.daily-intro ul { margin: 0; padding-left: 1.2em; display: grid; gap: 0.4em; }
+.daily-intro a, .daily-links a { color: var(--text); font-weight: 600; justify-self: center; }
+
+.daily-result { max-width: 512px; display: grid; gap: 1.2rem; text-align: center; }
+.daily-result p { margin: 0; }
+.daily-result h1 { margin: 0.25em 0 0.1em; font-size: clamp(2rem, 11vw, 3.2rem); color: var(--accent); text-shadow: 4px 4px 0 var(--text); outline: none; }
+.daily-share { display: grid; gap: 0.8rem; }
+.daily-share label { font-weight: 600; text-align: left; display: grid; gap: 6px; }
+.daily-share textarea { font: inherit; font-weight: 400; color: var(--text); width: 100%; resize: none; padding: 0.6em 0.8em; background: var(--surface); border: 3px solid var(--text); border-radius: 0; }
+.daily-rounds { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; text-align: left; }
+.daily-rounds li {
+  display: grid; grid-template-columns: 18px minmax(0, 1fr) auto 3.4em; gap: 10px; align-items: center;
+  padding: 8px 12px; border: 2px solid var(--text); background: var(--surface);
+}
+.daily-rounds .name { font-weight: 600; overflow-wrap: anywhere; }
+.daily-rounds strong { text-align: right; font-variant-numeric: tabular-nums; }
+.daily-square { width: 18px; height: 18px; border: 2px solid var(--text); }
+/* same steps as the guess dots on the globe */
+.daily-square.hit { background: #16a34a; }
+.daily-square.near { background: #facc15; }
+.daily-square.far { background: #f97316; }
+.daily-square.miss { background: #dc2626; }
+.daily-next { font-size: 1.1rem; display: grid; gap: 0.6rem; }
+.daily-next strong { font-weight: 800; font-variant-numeric: tabular-nums; }
+.daily-stats { display: grid; gap: 1.2rem; padding: 1.1rem; }
+.daily-stats dl { margin: 0; display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.daily-stats dl div { display: flex; flex-direction: column-reverse; }
+.daily-stats dt { font-size: 0.85rem; color: var(--muted); }
+.daily-stats dd { margin: 0; font-size: clamp(1.3rem, 6vw, 1.7rem); font-weight: 800; }
+.daily-recent { margin: 0; }
+.daily-recent figcaption { font-weight: 700; margin-bottom: 0.5rem; }
+.daily-recent ol { list-style: none; margin: 0; padding: 0; display: flex; justify-content: center; }
+.daily-recent li { flex: 0 1 60px; min-width: 0; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; height: 108px; position: relative; font-size: 0.8rem; }
+.daily-recent li:hover { background: var(--bg); }
+.daily-recent .bar { width: 24px; background: var(--teal-tint); border: 2px solid var(--text); border-bottom: 0; box-sizing: content-box; }
+.daily-recent .now .bar { background: var(--accent); }
+.daily-recent .now { font-weight: 800; }
+.daily-recent .n { width: 100%; border-top: 2px solid var(--text); padding-top: 3px; }
+.daily-links { display: flex; justify-content: center; flex-wrap: wrap; gap: 0.6rem 1.8rem; }
+@media (max-width: 380px) { .daily-stats { padding: 0.9rem 0.6rem; } .daily-stats dt { font-size: 0.75rem; } }
+@media (max-width: 520px) {
+  /* distance goes under the name, so long names aren't squeezed */
+  .daily-rounds li { grid-template-columns: 18px minmax(0, 1fr) auto; row-gap: 0; }
+  .daily-rounds .muted { grid-area: 2 / 2; font-size: 0.9rem; }
+  .daily-rounds strong { grid-area: 1 / 3 / span 2; }
+  .daily-square { grid-row: 1 / span 2; }
+}

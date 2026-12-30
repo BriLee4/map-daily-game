@@ -1,4 +1,5 @@
 import type { CountryGeometry } from "../../shared/geo";
+import { unpackCountries, type PackedCountries } from "../../shared/pack";
 
 export interface CountryFeature {
   type: "Feature";
@@ -14,10 +15,10 @@ let data: CountryCollection | null = null;
 let byId = new Map<string, CountryFeature>();
 let pending: Promise<CountryCollection> | null = null;
 
-/** Lazy-loads the country shapes (one shared ~400 KB gzip chunk). */
+/** Lazy-loads the country shapes (one shared ~110 KB gzip chunk, unpacked to exactly countries.json). */
 export function loadCountries(): Promise<CountryCollection> {
-  pending ??= import("../../shared/countries.json").then((m) => {
-    data = (m.default ?? m) as unknown as CountryCollection;
+  pending ??= import("../../shared/countries.packed.json").then((m) => {
+    data = unpackCountries((m.default ?? m) as unknown as PackedCountries);
     byId = new Map(data.features.map((f) => [f.properties.id, f]));
     return data;
   });

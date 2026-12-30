@@ -1,2 +1,30 @@
 /* ---------- reveal facts, hints, practice ---------- */
-.country-facts { margin: 0; }
+.country-facts { display: flex; align-items: center; justify-content: center; gap: 0.6rem; text-align: left; line-height: 1.35; }
+.country-facts p { margin: 0; }
+.country-facts p + p { color: var(--muted); font-size: 0.92em; }
+.country-flag { font-size: 2rem; line-height: 1; }
+
+.solo-actions { display: flex; align-items: center; justify-content: center; gap: 14px; }
+.solo-actions .btn { min-height: 52px; flex: 0 0 auto; }
+.solo-actions .btn-primary { flex: 1 1 auto; max-width: 420px; }
+.hint-text { margin: 0 0 0.5em; font-weight: 600; }
+.hint-cost { font-size: 0.85em; font-weight: 600; color: var(--muted); white-space: nowrap; }
+
+.solo-actions .hint { text-wrap: balance; }
+
+.choice-grid.regions button { padding-inline: 0.2em; }
+.choice-grid.regions button:first-child { grid-column: 1 / -1; }
+.choice-grid.four { grid-template-columns: repeat(4, 1fr); }
+.choice-grid.four button { padding-inline: 0.2em; }
+.choice-grid button:focus-visible { outline: 3px solid color-mix(in srgb, var(--accent) 45%, transparent); outline-offset: 1px; }
+.choice-grid button:disabled { opacity: 0.45; cursor: not-allowed; background: var(--surface); }
+.practice-note { font-size: 0.92rem; }
+.practice-summary h1 { font-size: clamp(1.6rem, 7vw, 2.4rem); }
+.round-tag { margin-left: 0.25em; white-space: nowrap; display: inline-block; font-size: 0.75rem; font-weight: 700; line-height: 1.2; padding: 0.15em 0.4em; border: 2px solid var(--text); background: var(--teal-tint); }
+.round-tag.review { background: var(--mustard); }
+@media (max-width: 520px) {
+  .solo-actions { gap: 12px; }
+  .solo-actions .btn { padding-inline: 0.75em; }
+  .practice-setup { gap: 0.75rem; padding: 1rem; }
+  .practice-setup .practice-field legend { margin-bottom: 5px; }
+}

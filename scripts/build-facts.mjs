@@ -22,6 +22,8 @@ const CAPITAL = {
   // Disputed: shown without a capital.
   ISR: null, PSX: null, SAH: null,
 };
+// Real land borders too short, or not drawn, at this map scale (Kazungula; Ceuta and Melilla).
+const EXTRA_BORDERS = [["BWA", "ZMB"], ["ESP", "MAR"]];
 const ISO2 = { KOS: "XK" };
 
 // 1 = most classes know it, 3 = small or rarely taught. Starts from Natural Earth's label rank.
@@ -45,6 +47,7 @@ for (const f of countries) {
 const shared = new Map();
 for (const ids of vertices.values())
   for (const a of ids) for (const b of ids) if (a !== b) shared.set(`${a},${b}`, (shared.get(`${a},${b}`) ?? 0) + 1);
+for (const [a, b] of EXTRA_BORDERS) for (const k of [`${a},${b}`, `${b},${a}`]) shared.set(k, 2);
 
 const out = {};
 for (const { properties: { id } } of countries) {

@@ -6,6 +6,7 @@ import "maplibre-gl/dist/maplibre-gl.css";
 import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
 import { useEffect, useRef, useState } from "react";
 import { bbox, haversineKm, type Position } from "../../shared/geo";
+import { zoomFor, type View } from "../../shared/view";
 import { getCountry, loadCountries, type CountryCollection } from "../lib/countries";
 
 export interface GlobeResultLine {
@@ -31,8 +32,10 @@ export interface GlobeProps {
   results?: GlobeResultLine[];
   /** points the camera should frame (the answer country is added automatically) */
   focus?: Position[] | null;
-  /** when this changes, return to the neutral world view (e.g. new round) */
+  /** when this changes, return to the start view (e.g. new round) */
   resetKey?: string | number;
+  /** part of the globe to open on and return to (default: the neutral world view) */
+  startView?: View | null;
   /** look-only globe (home page): no interaction, no controls, transparent background */
   decorative?: boolean;
   /** fly to this point at a zoom that shows the whole globe */
@@ -174,12 +177,14 @@ function baseStyle(countries: CountryCollection, decorative = false): StyleSpeci
   };
 }
 
-export function Globe({ onPick, pin, pinAvatar, heat, answerId, results, focus, resetKey, decorative, lookAt, className }: GlobeProps) {
+export function Globe({ onPick, pin, pinAvatar, heat, answerId, results, focus, resetKey, startView, decorative, lookAt, className }: GlobeProps) {
   const el = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MLMap | null>(null);
   const [ready, setReady] = useState(false);
   const pickRef = useRef(onPick);
   pickRef.current = onPick;
+  const startRef = useRef(startView);
+  startRef.current = startView;
 
   useEffect(() => {
     let disposed = false;
@@ -189,8 +194,9 @@ export function Globe({ onPick, pin, pinAvatar, heat, answerId, results, focus, 
       const m = new MLMap({
         container: el.current,
         style: baseStyle(countries, decorative),
-        center: lookAt ?? DEFAULT_CENTER,
-        zoom: decorative ? 0 : DEFAULT_ZOOM,
+        ...startCamera(el.current, startRef.current),
+        ...(lookAt && { center: lookAt }),
+        ...(decorative && { zoom: 0 }),
         minZoom: decorative ? -2 : 0.8,
         maxZoom: 9,
         interactive: !decorative,
@@ -286,7 +292,8 @@ export function Globe({ onPick, pin, pinAvatar, heat, answerId, results, focus, 
   useEffect(() => {
     const map = mapRef.current;
     if (!ready || !map || resetKey === undefined) return;
-    map.flyTo({ center: DEFAULT_CENTER, zoom: DEFAULT_ZOOM, duration: 1200 });
+    map.resize(); // the footer may just have changed height
+    map.flyTo({ ...startCamera(map.getContainer(), startRef.current), duration: 1200 });
   }, [ready, resetKey]);
 
   const lookKey = lookAt ? lookAt.join(",") : "";
@@ -309,10 +316,17 @@ export function Globe({ onPick, pin, pinAvatar, heat, answerId, results, focus, 
       else pts.push([w, s], [e, n]);
     }
     if (pts.length === 0) return;
+    map.resize(); // the reveal footer is taller, so measure the globe as it is now
     frame(map, pts);
   }, [ready, focusKey]);
 
   return <div ref={el} className={`globe ${className ?? ""}`} />;
+}
+
+/** Where a round opens. A start view fills most of the shorter side, with some sea and context around it. */
+function startCamera(box: HTMLElement, view: View | null | undefined): { center: Position; zoom: number } {
+  if (!view) return { center: DEFAULT_CENTER, zoom: DEFAULT_ZOOM };
+  return { center: view.center, zoom: zoomFor(view, 0.84 * Math.min(box.clientWidth, box.clientHeight), 3) };
 }
 
 function avatarEl(avatar: string, kind: string): HTMLElement {

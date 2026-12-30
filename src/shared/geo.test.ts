@@ -15,7 +15,7 @@ test("haversine London→Paris ≈ 344 km", () => {
 test("inside the country scores full points", () => {
   assert.equal(scoreGuess([2.35, 48.85], geo("FRA")).score, MAX_SCORE); // Paris
   assert.equal(scoreGuess([105, 47], geo("MNG")).score, MAX_SCORE); // Mongolia
-  assert.ok(pointInCountry([-100, 40], geo("USA")));
+  assert.ok(pointInCountry([-100, 31], geo("US-TX")));
 });
 
 test("lake/hole and neighbour are not inside", () => {

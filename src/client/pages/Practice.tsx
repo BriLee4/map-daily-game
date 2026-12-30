@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { getFacts, type Difficulty } from "../../shared/facts";
+import { collapseStates, US_REGION } from "../../shared/pool";
 import { MISS_KM, roundOptions, shuffled } from "../../shared/practice";
 import { viewAround, type View } from "../../shared/view";
 import { fmt, km } from "../components/bits";
@@ -12,7 +13,7 @@ import { safeGet, safeSet } from "../lib/storage";
 /**
  * Solo practice: no sign-in, no server. Countries come from the same random pool the live game
  * uses, scoring is the same function, and nothing leaves the browser (best scores and the list of
- * countries to review are kept in localStorage).
+ * places to review are kept in localStorage).
  */
 
 const WORLD = "World";
@@ -24,7 +25,7 @@ const LEVELS: { level: Difficulty | null; name: string }[] = [
   { level: 3, name: "Hard" },
 ];
 const levelName = (level: Difficulty | null) => LEVELS.find((l) => l.level === level)!.name;
-/** Fewer matching countries than this is not much of a game, so the level is switched off. */
+/** Fewer matching places than this is not much of a game, so the level is switched off. */
 const MIN_COUNTRIES = 3;
 
 interface Game {
@@ -32,7 +33,7 @@ interface Game {
   /** shown above the results */
   label: string;
   ids: string[];
-  /** rounds asked for; there may be fewer countries */
+  /** rounds asked for; there may be fewer places */
   rounds: number;
   startView?: View;
   /** localStorage key of the best score, null for a review game (every one is different) */
@@ -62,19 +63,24 @@ function inRegion(region: string): CountryFeature[] {
   return allCountries().filter((c) => c.properties.pool && (region === WORLD || c.properties.continent === region));
 }
 function matching(region: string, level: Difficulty | null): string[] {
-  const ids = inRegion(region).map((c) => c.properties.id);
-  return level === null ? ids : ids.filter((id) => getFacts(id)?.difficulty === level);
+  const all = inRegion(region).map((c) => c.properties.id);
+  const ids = level === null ? all : all.filter((id) => getFacts(id)?.difficulty === level);
+  return region === WORLD ? collapseStates(ids, Math.random) : ids;
 }
 
 /**
  * Frames the whole region, not just the countries picked, so the opening view gives nothing away.
  * Built from label points (mid-country), as Russia and France reach far outside their region; the extra
- * margin keeps the outer coasts in view.
+ * margin keeps the outer coasts in view. The United States opens on the lower 48: Alaska and Hawaii are a
+ * drag away.
  */
 function regionView(region: string): View | undefined {
   if (region === WORLD) return undefined;
-  const view = viewAround(inRegion(region).map((c) => [c.properties.lx, c.properties.ly]));
-  return view ? { ...view, radiusKm: view.radiusKm + 600 } : undefined;
+  const places = inRegion(region).map((c) => c.properties).filter((p) => p.id !== "US-AK" && p.id !== "US-HI");
+  const view = viewAround(places.map((p) => [p.lx, p.ly]));
+  if (!view) return undefined;
+  if (region === US_REGION) return { ...view, radiusKm: view.radiusKm + 200, halfHeightKm: 1800 };
+  return { ...view, radiusKm: view.radiusKm + 600 };
 }
 
 function Setup({ onStart, onMisses }: { onStart: (game: Game) => void; onMisses: (rounds: number) => void }) {
@@ -136,7 +142,7 @@ function Setup({ onStart, onMisses }: { onStart: (game: Game) => void; onMisses:
         </fieldset>
 
         <fieldset className="practice-field">
-          <legend>How many countries?</legend>
+          <legend>How many places?</legend>
           <div className="choice-grid three">
             {options.map((n) => (
               <Choice key={n} on={n === rounds} onClick={() => setRounds(n)}>{ROUND_CHOICES.includes(n) ? n : `All ${n}`}</Choice>
@@ -148,7 +154,7 @@ function Setup({ onStart, onMisses }: { onStart: (game: Game) => void; onMisses:
         <button className="btn btn-primary btn-lg" onClick={start}>Start practice</button>
         {misses > 0
           ? <MissesButton count={misses} rounds={wantedRounds} onClick={() => onMisses(wantedRounds)} />
-          : <p className="muted practice-note">Countries you miss by more than {fmt(MISS_KM)} km are saved here to review.</p>}
+          : <p className="muted practice-note">Places you miss by more than {fmt(MISS_KM)} km are saved here to review.</p>}
         <a className="teacher-link" href="/" onClick={(e) => { e.preventDefault(); navigate("/"); }}>← Back</a>
       </div>
     </div>
@@ -189,8 +195,11 @@ function Summary({ game, rounds, onRestart, onMisses }: { game: Game; rounds: So
           <li key={r.id}>
             <span>
               {getCountry(r.id)?.properties.name}
-              {toReview.includes(r) && <> <span className="round-tag review">Review</span></>}
-              {r.hinted && <> <span className="round-tag">Hint</span></>}
+{" "}
+              <span className="round-tags">
+                {toReview.includes(r) && <span className="round-tag review">Review</span>}
+                {r.hinted && <span className="round-tag">Hint</span>}
+              </span>
             </span>
             <span className="muted">{km(r.result.km)}</span>
             <strong>{fmt(r.result.score)}</strong>
@@ -208,7 +217,7 @@ function Summary({ game, rounds, onRestart, onMisses }: { game: Game; rounds: So
 function reviewNote(here: number, total: number): string {
   if (total === 0) return "Nothing left to review. Well done!";
   if (here === 0) return `Nothing to review from this game. ${total} left from earlier.`;
-  return "Countries marked Review are saved on this device. Find one without a hint to clear it.";
+  return "Places marked Review are saved on this device. Find one without a hint to clear it.";
 }
 
 // ---- per-device best scores (a convenience; may be unavailable in private windows)

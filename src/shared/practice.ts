@@ -1,3 +1,5 @@
+import { LEGACY_USA } from "./pool.ts";
+
 // Rules for solo learning: which countries to review, what a hint costs, how a practice set is picked.
 
 /**
@@ -23,10 +25,10 @@ export function updateMisses(misses: string[], id: string, km: number, hinted = 
   return misses;
 }
 
-/** Stored review list, or an empty one if the data is damaged. */
+/** Stored review list, or an empty one if the data is damaged. Drops the old whole-country US id. */
 export function parseMisses(stored: unknown): string[] {
   if (!Array.isArray(stored)) return [];
-  return [...new Set(stored.filter((v): v is string => typeof v === "string" && /^[A-Z0-9]{3}$/.test(v)))];
+  return [...new Set(stored.filter((v): v is string => typeof v === "string" && /^([A-Z0-9]{3}|US-[A-Z]{2})$/.test(v) && v !== LEGACY_USA))];
 }
 
 export function shuffled<T>(list: T[]): T[] {

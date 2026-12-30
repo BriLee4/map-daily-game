@@ -21,6 +21,7 @@ test("a near guess is not a miss", () => {
 test("damaged review lists are cleaned", () => {
   for (const bad of [null, "TCD", 3, { TCD: 1 }]) assert.deepEqual(parseMisses(bad), []);
   assert.deepEqual(parseMisses(["TCD", 4, null, "TCD", "chad", "LAO"]), ["TCD", "LAO"]);
+  assert.deepEqual(parseMisses(["USA", "US-TX", "US-"]), ["US-TX"]);
 });
 
 test("a hint costs a quarter", () => {

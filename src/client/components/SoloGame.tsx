@@ -22,8 +22,8 @@ export interface SoloRound {
 export const totalScore = (rounds: SoloRound[]) => rounds.reduce((s, r) => s + r.result.score, 0);
 
 /**
- * Plays a list of countries one by one in the browser (practice and the daily challenge).
- * Countries must already be loaded (loadCountries). Each new answer also updates the review list
+ * Plays a list of countries or US states one by one in the browser (practice and the daily challenge).
+ * Their shapes must already be loaded (loadCountries). Each new answer also updates the review list
  * behind "practice my misses"; rounds passed in as `initial` were recorded when they were played.
  */
 export function SoloGame({ title, ids, initial = [], hints = false, startView, onRound, onDone }: {
@@ -115,7 +115,7 @@ export function SoloGame({ title, ids, initial = [], hints = false, startView, o
             </div>
             <CountryFacts id={answered.id} />
             <button className="btn btn-primary btn-lg" onClick={next} autoFocus>
-              {i + 1 >= ids.length ? "See my results" : "Next country"}
+              {i + 1 >= ids.length ? "See my results" : "Next"}
             </button>
           </div>
         )}

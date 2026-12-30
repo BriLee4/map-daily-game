@@ -1,7 +1,7 @@
 import { getFacts } from "../../shared/facts";
 import { getCountry } from "../lib/countries";
 import { flagEmoji } from "../lib/flags";
-import { knownNeighbours } from "../lib/hints";
+import { knownNeighbours, placeName, withThe } from "../lib/hints";
 
 const MAX_NEIGHBOURS = 4;
 // No neighbour we list, but not free of land borders either: Cyprus is divided, the island of Saint
@@ -30,7 +30,7 @@ export function CountryFacts({ id }: { id: string }) {
 }
 
 function borderText(id: string): string | null {
-  const names = knownNeighbours(id).map((n) => getCountry(n)?.properties.name).filter((n) => n !== undefined);
+  const names = knownNeighbours(id).map((n) => withThe(placeName(n)));
   if (names.length === 0) return BORDER_NOT_LISTED.has(id) ? null : "No land borders";
   // "and 1 more" is no shorter than the name itself
   const shown = names.length <= MAX_NEIGHBOURS + 1 ? names : names.slice(0, MAX_NEIGHBOURS);

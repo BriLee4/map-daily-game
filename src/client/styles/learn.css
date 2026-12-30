@@ -12,15 +12,16 @@
 
 .solo-actions .hint { text-wrap: balance; }
 
+.choice-grid.regions { grid-template-columns: 1fr 1fr; }
 .choice-grid.regions button { padding-inline: 0.2em; }
-.choice-grid.regions button:first-child { grid-column: 1 / -1; }
 .choice-grid.four { grid-template-columns: repeat(4, 1fr); }
 .choice-grid.four button { padding-inline: 0.2em; }
 .choice-grid button:focus-visible { outline: 3px solid color-mix(in srgb, var(--accent) 45%, transparent); outline-offset: 1px; }
 .choice-grid button:disabled { opacity: 0.45; cursor: not-allowed; background: var(--surface); }
 .practice-note { font-size: 0.92rem; }
 .practice-summary h1 { font-size: clamp(1.6rem, 7vw, 2.4rem); }
-.round-tag { margin-left: 0.25em; white-space: nowrap; display: inline-block; font-size: 0.75rem; font-weight: 700; line-height: 1.2; padding: 0.15em 0.4em; border: 2px solid var(--text); background: var(--teal-tint); }
+.round-tags { display: inline-flex; gap: 0.25em; }
+.round-tag { display: inline-block; font-size: 0.75rem; font-weight: 700; line-height: 1.2; padding: 0.15em 0.4em; border: 2px solid var(--text); background: var(--teal-tint); }
 .round-tag.review { background: var(--mustard); }
 @media (max-width: 520px) {
   .solo-actions { gap: 12px; }

@@ -1,13 +1,16 @@
-// Builds src/shared/countries.json from Natural Earth 1:50m admin-0 countries (public domain).
-// Source: https://github.com/nvkelso/natural-earth-vector (geojson/ne_50m_admin_0_countries.geojson)
+// Builds src/shared/countries.json from Natural Earth 1:50m countries and US states (public domain).
+// The United States is quizzed as its 50 states (see src/shared/pool.ts), so it has no feature of its own.
+// Source: https://github.com/nvkelso/natural-earth-vector
 // Download first:
-//   curl -L -o data/ne_50m_admin_0_countries.geojson https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ne_50m_admin_0_countries.geojson
+//   B=https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson
+//   curl -L -o data/ne_50m_admin_0_countries.geojson $B/ne_50m_admin_0_countries.geojson
+//   curl -L -o data/ne_50m_admin_1_states_provinces.geojson $B/ne_50m_admin_1_states_provinces.geojson
 // Run: npm run data
 import { readFileSync, writeFileSync } from "node:fs";
 
-const src = JSON.parse(
-  readFileSync(new URL("../data/ne_50m_admin_0_countries.geojson", import.meta.url), "utf8"),
-);
+const read = (name) => JSON.parse(readFileSync(new URL(`../data/${name}.geojson`, import.meta.url), "utf8")).features;
+const countries = read("ne_50m_admin_0_countries");
+const states = read("ne_50m_admin_1_states_provinces").filter((f) => f.properties.adm0_a3 === "USA");
 
 // Not offered in the random pool (still pickable for custom rounds and drawn on the globe).
 const NOT_IN_RANDOM_POOL = new Set([
@@ -18,6 +21,7 @@ const POOL_TYPES = new Set(["Sovereign country", "Country", "Sovereignty"]);
 const EXTRA_POOL = new Set(["Israel", "Kosovo", "Palestine"]);
 // Friendlier display names than Natural Earth's abbreviations.
 const RENAME = {
+  "Georgia": "Georgia (country)", // the state is "Georgia (US state)"
   "eSwatini": "Eswatini",
   "Dem. Rep. Congo": "Democratic Republic of the Congo",
   "Congo": "Republic of the Congo",
@@ -77,9 +81,9 @@ function geometry(g) {
 }
 
 const features = [];
-for (const f of src.features) {
+for (const f of countries) {
   const p = f.properties;
-  if (SKIP.has(p.NAME)) continue;
+  if (SKIP.has(p.NAME) || p.ADM0_A3 === "USA") continue;
   const pool = (POOL_TYPES.has(p.TYPE) || EXTRA_POOL.has(p.NAME)) && !NOT_IN_RANDOM_POOL.has(p.NAME);
   let continent = p.CONTINENT;
   if (continent.startsWith("Seven seas")) continent = p.REGION_UN === "Africa" ? "Africa" : "Asia";
@@ -96,14 +100,63 @@ for (const f of src.features) {
     geometry: geometry(f.geometry),
   });
 }
+
+// ---- US states. The two source files agree on nearly every border point once rounded; the rest is fixed
+// here so that the states together fill exactly the shape the country had, with no gap at Canada or Mexico.
+const key = ([x, y]) => `${r(x)},${r(y)}`;
+const polygonsOf = (f) => (f.geometry.type === "Polygon" ? [f.geometry.coordinates] : f.geometry.coordinates);
+const pointsOf = (polygons) => new Set(polygons.flat(2).map(key));
+const usa = polygonsOf(countries.find((f) => f.properties.ADM0_A3 === "USA"));
+const usaPoints = pointsOf(usa);
+const stateSets = states.map((f) => pointsOf(polygonsOf(f)));
+const statePoints = pointsOf(states.flatMap(polygonsOf));
+/** points on a line between two states */
+const inland = new Set([...statePoints].filter((k) => stateSets.filter((s) => s.has(k)).length > 1));
+
+// Where a state line meets Canada partway along a border segment, move that end to the nearest corner of
+// the border. (Other such meetings already lie exactly on the segment.)
+const SNAP = {
+  "-139.06,60": [-139.04, 59.99], // Alaska
+  "-69.05,47.29": [-69.05, 47.27], // Maine
+  "-71.08,45.29": [-71.06, 45.31], // Maine and New Hampshire
+  "-83.12,41.95": [-83.14, 41.98], // Michigan and Ohio, in Lake Erie
+};
+for (const [from, to] of Object.entries(SNAP))
+  if (!statePoints.has(from) || !usaPoints.has(key(to))) throw new Error("source data changed, check SNAP " + from);
+
+for (const f of states) {
+  const p = f.properties;
+  const id = p.iso_3166_2;
+  // Leave out bits the country map does not give to the US: Midway (not part of Hawaii) and Point
+  // Roberts (Canada's shape covers it). Add the far Aleutians, which only the country map has.
+  const polygons = polygonsOf(f).filter((poly) => poly[0].some((c) => usaPoints.has(key(c)) || inland.has(key(c))));
+  if (id === "US-AK") polygons.push(...usa.filter((poly) => !poly[0].some((c) => statePoints.has(key(c)))));
+  features.push({
+    type: "Feature",
+    properties: {
+      id,
+      name: p.name === "Georgia" ? "Georgia (US state)" : p.name,
+      continent: "United States",
+      pool: id !== "US-DC",
+      lx: r(p.longitude),
+      ly: r(p.latitude),
+    },
+    geometry: geometry({
+      type: "MultiPolygon",
+      coordinates: polygons.map((poly) => poly.map((points) => points.map((c) => SNAP[key(c)] ?? c))),
+    }),
+  });
+}
 features.sort((a, b) => a.properties.name.localeCompare(b.properties.name));
-const ids = new Set();
-for (const f of features) {
-  if (ids.has(f.properties.id)) throw new Error("duplicate id " + f.properties.id);
-  ids.add(f.properties.id);
+for (const field of ["id", "name"]) {
+  const used = new Set();
+  for (const { properties: p } of features) {
+    if (used.has(p[field])) throw new Error(`duplicate ${field} ${p[field]}`);
+    used.add(p[field]);
+  }
 }
 writeFileSync(
   new URL("../src/shared/countries.json", import.meta.url),
   JSON.stringify({ type: "FeatureCollection", features }),
 );
-console.log(`wrote ${features.length} countries (${features.filter((f) => f.properties.pool).length} in random pool)`);
+console.log(`wrote ${features.length} countries and states (${features.filter((f) => f.properties.pool).length} in random pool)`);

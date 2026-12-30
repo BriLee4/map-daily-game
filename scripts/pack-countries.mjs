@@ -89,4 +89,4 @@ assert.deepStrictEqual(unpackCountries(packed), source, "packing changed the map
 const out = JSON.stringify(packed);
 writeFileSync(new URL("../src/shared/countries.packed.json", import.meta.url), out);
 const kb = (s) => `${Math.round(s.length / 1000)} KB (${Math.round(gzipSync(s).length / 1000)} KB gzip)`;
-console.log(`packed ${countries.length} countries: ${kb(text)} -> ${kb(out)}`);
+console.log(`packed ${countries.length} countries and states: ${kb(text)} -> ${kb(out)}`);

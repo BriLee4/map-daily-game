@@ -4,6 +4,8 @@ import { EARTH_RADIUS_KM, haversineKm, type Position } from "./geo.ts";
 export interface View {
   center: Position;
   radiusKm: number;
+  /** for places much wider than tall: how far up and down it needs to show, if less than the radius */
+  halfHeightKm?: number;
 }
 
 /**

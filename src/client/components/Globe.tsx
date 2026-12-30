@@ -7,7 +7,8 @@ import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
 import { useEffect, useRef, useState } from "react";
 import { bbox, haversineKm, type Position } from "../../shared/geo";
 import { zoomFor, type View } from "../../shared/view";
-import { getCountry, loadCountries, type CountryCollection } from "../lib/countries";
+import { getCountry, loadCountries, type CountryCollection, type CountryFeature } from "../lib/countries";
+import lakes from "../lib/lakes.json";
 
 export interface GlobeResultLine {
   guess: Position;
@@ -69,6 +70,7 @@ function baseStyle(countries: CountryCollection, decorative = false): StyleSpeci
       },
     sources: {
       countries: { type: "geojson", data: countries as unknown as GeoJSON.FeatureCollection },
+      lakes: { type: "geojson", data: lakes as GeoJSON.FeatureCollection },
       heat: { type: "geojson", data: EMPTY },
       pin: { type: "geojson", data: EMPTY },
       results: { type: "geojson", data: EMPTY },
@@ -83,6 +85,8 @@ function baseStyle(countries: CountryCollection, decorative = false): StyleSpeci
         filter: ["==", ["get", "id"], ""],
         paint: { "fill-color": cssVar("--answer", "#22c55e"), "fill-opacity": 0.85 },
       },
+      { id: "lakes", type: "fill", source: "lakes", paint: { "fill-color": cssVar("--ocean", "#1d4e89") } },
+      { id: "lake-shores", type: "line", source: "lakes", paint: { "line-color": cssVar("--border", "#9a917a"), "line-width": 0.6 } },
       { id: "borders", type: "line", source: "countries", paint: { "line-color": cssVar("--border", "#9a917a"), "line-width": 0.6 } },
       {
         id: "answer-outline",
@@ -311,9 +315,7 @@ export function Globe({ onPick, pin, pinAvatar, heat, answerId, results, focus, 
     const pts: Position[] = [...(focus ?? [])];
     const c = answerId ? getCountry(answerId) : undefined;
     if (c) {
-      const [w, s, e, n] = bbox(c.geometry);
-      if (e - w > 180) pts.push([c.properties.lx, c.properties.ly]);
-      else pts.push([w, s], [e, n]);
+      pts.push(...corners(c));
     }
     if (pts.length === 0) return;
     map.resize(); // the reveal footer is taller, so measure the globe as it is now
@@ -323,10 +325,12 @@ export function Globe({ onPick, pin, pinAvatar, heat, answerId, results, focus, 
   return <div ref={el} className={`globe ${className ?? ""}`} />;
 }
 
-/** Where a round opens. A start view fills most of the shorter side, with some sea and context around it. */
+/** Where a round opens. A start view fills most of the box, with some sea and context around it. */
 function startCamera(box: HTMLElement, view: View | null | undefined): { center: Position; zoom: number } {
   if (!view) return { center: DEFAULT_CENTER, zoom: DEFAULT_ZOOM };
-  return { center: view.center, zoom: zoomFor(view, 0.84 * Math.min(box.clientWidth, box.clientHeight), 3) };
+  const tall = { ...view, radiusKm: view.halfHeightKm ?? view.radiusKm };
+  const zoom = Math.min(zoomFor(view, 0.84 * box.clientWidth, 3.4), zoomFor(tall, 0.84 * box.clientHeight, 3.4));
+  return { center: view.center, zoom };
 }
 
 function avatarEl(avatar: string, kind: string): HTMLElement {
@@ -343,6 +347,18 @@ function scoreColor(score: number): string {
   return [...stops].reverse().find(([s]) => score >= s)?.[1] ?? stops[0][1];
 }
 
+/** South-west and north-east corners of a country, also when it crosses the date line (Alaska, Fiji). */
+function corners({ geometry, properties: { lx, ly } }: CountryFeature): Position[] {
+  let [w, s, e, n] = bbox(geometry);
+  if (e - w > 180) {
+    const lngs = (geometry.type === "Polygon" ? [geometry.coordinates] : geometry.coordinates)
+      .flatMap(([ring]) => ring.map(([lng]) => lx + ((lng - lx + 540) % 360) - 180));
+    w = lngs.reduce((a, b) => Math.min(a, b));
+    e = lngs.reduce((a, b) => Math.max(a, b));
+  }
+  return e - w > 180 ? [[lx, ly]] : [[w, s], [e, n]];
+}
+
 function frame(map: MLMap, pts: Position[]) {
   // fitBounds is unreliable on the globe projection, so centre on the spherical midpoint of the
   // points and choose a zoom from the farthest point's distance to it.
@@ -356,17 +372,10 @@ function frame(map: MLMap, pts: Position[]) {
   const hyp = Math.hypot(x, y);
   const center: Position = hyp < 1e-9 && Math.abs(z) < 1e-9 ? pts[0] : [Math.atan2(y, x) / r, Math.atan2(z, hyp) / r];
   const farKm = Math.max(250, ...pts.map((p) => haversineKm(center, p)));
-  const h = map.getCanvas().clientHeight || 600;
-  const w = map.getCanvas().clientWidth || 800;
-  // Measure the globe's on-screen radius at the current zoom (a point 1° from the centre sits
-  // R·sin(1°) px away), then pick the zoom where the farthest point lands ~85% of the way to the edge.
-  const c0 = map.project(map.getCenter());
-  const c1 = map.project([map.getCenter().lng, Math.max(-89, Math.min(89, map.getCenter().lat + (map.getCenter().lat > 0 ? -1 : 1)))]);
-  const radiusNow = Math.hypot(c1.x - c0.x, c1.y - c0.y) / Math.sin(Math.PI / 180);
-  const theta = Math.min(farKm / 6371, Math.PI / 2 - 0.15); // past ~80° the whole hemisphere is the target
-  const targetRadius = (0.85 * Math.min(w, h)) / 2 / Math.sin(theta);
-  const zoom = radiusNow > 0 ? map.getZoom() + Math.log2(targetRadius / radiusNow) : 1.4;
-  map.flyTo({ center, zoom: Math.max(0.9, Math.min(4.5, zoom)), duration: 1600 });
+  // Put the farthest point ~85% of the way to the edge.
+  const box = Math.min(map.getCanvas().clientWidth || 800, map.getCanvas().clientHeight || 600);
+  const zoom = Math.max(0.9, zoomFor({ center, radiusKm: farKm }, 0.85 * box, 4.5));
+  map.flyTo({ center, zoom, duration: 1600 });
 }
 
 /** Measured on-screen globe radius at the current zoom (a point 1° from the centre sits R·sin(1°) px away). */

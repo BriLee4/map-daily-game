@@ -1,12 +1,20 @@
 # 🌍 Geo Map Quiz
 
-A live geography game for classrooms. The teacher projects a game, students join on their
+Find the place on the globe. Three ways to play:
+
+- **Daily challenge** (`/daily`): the same 5 places for everyone each day, with streaks and a spoiler-free
+  share. No account; progress stays on the device.
+- **Practice** (`/practice`): by region and difficulty, with hints and a list of your misses to replay.
+- **Live class game**: described below.
+
+In a live game, the teacher projects a game, students join on their
 Chromebooks with a code, and each round everyone races the clock to drop a pin on a 3D globe.
 The class then sees a **heat map** of where everyone guessed, the teacher **reveals** the answer,
 and the **leaderboard** updates.
 
-- **Teacher:** signs in with **Cloudflare Access (Zero Trust)**, creates a game (random or hand-picked
-  countries, round count, timer), runs it from the projector, and can review past games and export CSVs.
+- **Teacher:** signs in with **Cloudflare Access (Zero Trust)**, creates a game (random by region
+  and difficulty, or hand-picked places, round count, timer), runs it from the projector, and can review past games,
+  see which places were hardest, replay those, and export CSVs.
 - **Students:** no accounts. They enter a 6-character code (or scan the QR code) and pick a nickname.
   Refreshing the page puts them back in the game.
 - **Real-time:** one **Durable Object per party** holds the game state, the WebSockets (using the
@@ -18,13 +26,15 @@ and the **leaderboard** updates.
 | Phase | Projector (teacher) | Student device |
 |---|---|---|
 | `lobby` | Big join code + QR, list of players (kick ×, lock room) | "You're in!" |
-| `question` | "Find **Mongolia**", countdown, who has pinned / locked in | Tap the globe to drop a pin, **Lock in** |
+| `question` | "Find **Mongolia**", countdown, who has pinned / locked in, **Pause**, **+15 sec**, **Skip** | Tap the globe to drop a pin, **Lock in** |
 | `heatmap` | Heat map of all guesses (anonymous) → **Reveal answer** | Same heat map + own pin |
 | `reveal` | Country highlighted, every guess as a coloured dot, leaderboard with round points → **Next round** | Own distance, line to the border, points, rank |
-| `final` | Podium + full leaderboard | Final rank + score |
+| `final` | Podium, full leaderboard, class report (hardest places first) | Final rank, score, own round-by-round recap |
 
 The round ends when the timer runs out, when every connected student has locked in, or when the
-teacher clicks **End round now**.
+teacher clicks **End round now**. While paused, no pins or lock-ins are accepted. A skipped round counts for
+nobody and is marked as skipped in the results. Students who join late show as "no answer" for the
+rounds they missed.
 
 **Scoring:** a guess inside the country, or within 25 km of its border (so tiny countries like
 Vatican City are fair), scores **5,000**. Otherwise the score is
@@ -32,11 +42,25 @@ Vatican City are fair), scores **5,000**. Otherwise the score is
 For example, 500 km away scores about 3,900 points and 3,000 km away about 1,100.
 Scores are calculated on the server and only shown once the answer is revealed.
 
+## The United States is played as states
+
+"United States" is never an answer: its 50 states are (ids like `US-TX`, region "United States"). In
+whole-world games and the daily challenge, all states together take the one place the country would
+have (`collapseStates` in `src/shared/pool.ts`), so at most one state comes up per game. Choose the
+"United States" region to play only states. Past games that used the whole country still display
+correctly; reusing one drops it from the list.
+
+## The daily challenge
+
+`src/shared/daily.ts` picks the places from the player's local date with a seeded generator, so no server
+is involved. Puzzle #1 is 2026-12-30. **Changing the pool, regions or difficulties (`npm run data`,
+`npm run data:facts`) reshuffles upcoming puzzles, including the current day's.**
+
 ## Architecture
 
 ```
 Browser (React + MapLibre GL globe)
-   │  /            /play/CODE                 ← public (students)
+   │  /            /daily  /practice  /play/CODE   ← public
    │  /host        /host/party/CODE           ← behind Cloudflare Access (teachers)
    ▼
 Worker (src/worker/index.ts)
@@ -56,10 +80,12 @@ Party Durable Object (src/worker/party.ts), one per join code, SQLite-backed
 - The Worker rebuilds every request it forwards to the Durable Object, so a student can't fake the
   `X-GG-Role: host` header. The Durable Object also checks that the teacher's email matches the
   game's owner.
-- Country shapes come from [Natural Earth](https://www.naturalearthdata.com/) 1:50m (public domain),
-  slimmed down by `scripts/build-countries.mjs` to `src/shared/countries.json` (234 countries; 197 are
-  in the random pool, which leaves out small territories like Jersey or Hong Kong). There's no tile
-  server or API key: the globe is drawn from that file, with **no labels**, so it doesn't give answers away.
+- Country and state shapes come from [Natural Earth](https://www.naturalearthdata.com/) 1:50m (public
+  domain). `npm run data` writes `src/shared/countries.json` (used by the Worker for scoring) and a
+  lossless packed copy that browsers download (about 120 KB gzipped instead of 435 KB).
+  `npm run data:facts` writes capitals, neighbours and difficulty; `npm run data:lakes` the Great Lakes.
+  The scripts say which source files to download first. There's no tile server or API key, and the
+  globe has **no labels**, so it doesn't give answers away. Disputed capitals are left blank.
 - Before the reveal, students get only the country's name and their own guess. Every student's
   results are sent only to the teacher's screen.
 
@@ -155,7 +181,8 @@ a game is live, and the teacher can lock the room or remove anyone.
 
 - Students enter a nickname only, and the join screen tells them not to use their full name.
 - A game's live state is deleted 6 hours after it ends, or 12 hours after it was created if it was
-  never finished. An abandoned lobby with no players is removed from the history.
+  never finished. An abandoned lobby with no players, or a game cancelled in the
+  lobby, is removed from the history.
 - D1 keeps each finished game's nicknames and scores so the teacher can review them and export a
   CSV. Delete rows from `games` / `game_players` to remove them.
 
@@ -166,10 +193,10 @@ a game is live, and the teacher can lock the room or remove anyone.
 ## Project layout
 
 ```
-src/shared/     geo.ts (scoring), protocol.ts (message types), countries.json
+src/shared/     geo.ts (scoring), daily.ts, pool.ts (US states), filter.ts, report.ts, protocol.ts, data files
 src/worker/     index.ts (routes), party.ts (Durable Object), auth.ts (Access JWT)
-src/client/     React app: pages/Home, Play (student), HostHome (dashboard), HostParty (projector)
+src/client/     React app: pages/Home, Daily, Practice, Play (student), HostHome (dashboard), HostParty (projector)
 migrations/     D1 schema
-scripts/        build-countries.mjs (regenerates countries.json from data/)
+scripts/        build the map data and facts from data/
 tests/          protocol + Playwright end-to-end scripts
 ```

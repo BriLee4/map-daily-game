@@ -1,1 +1,108 @@
-/* ---------- motion, sound controls, keyboard play ---------- */
+/* ---------- sound, motion, keyboard play, small screens ---------- */
+
+/* square buttons in the bar above the globe */
+.bar-btn {
+  appearance: none; flex: none; width: 44px; height: 44px; padding: 0; display: grid; place-items: center; cursor: pointer;
+  font: inherit; font-size: 1.4rem; font-weight: 800; line-height: 1; color: var(--text);
+  background: var(--tag); border: 3px solid var(--text); box-shadow: 2px 2px 0 var(--text);
+}
+.bar-btn:hover { background: var(--mustard); }
+.bar-btn:active { transform: translate(2px, 2px); box-shadow: none; }
+
+/* ---------- keyboard play ---------- */
+.globe canvas:focus { outline: none; }
+.globe canvas:focus-visible { outline: 4px solid var(--focus); outline-offset: -4px; }
+.crosshair { position: absolute; inset: 0; margin: auto; width: 44px; height: 44px; pointer-events: none; }
+/* two bars with a gap in the middle, ink on cream so they show on land and sea */
+.crosshair::before, .crosshair::after {
+  content: ""; position: absolute; inset: 18px 0; border: 2px solid var(--surface); box-sizing: border-box;
+  background: linear-gradient(90deg, var(--text) 16px, transparent 16px 24px, var(--text) 24px);
+}
+.crosshair::after { transform: rotate(90deg); }
+.key-help {
+  position: absolute; top: 10px; left: 10px; right: 10px; margin: 0 auto; width: fit-content; max-width: calc(100% - 20px); padding: 0.4em 0.8em;
+  display: flex; flex-wrap: wrap; justify-content: center; gap: 0.2em 1.2em; font-size: 0.95rem; font-weight: 600; pointer-events: none;
+  background: var(--surface); border: 3px solid var(--text); box-shadow: 3px 3px 0 var(--text);
+}
+.key-help kbd { font: inherit; font-weight: 800; padding: 0 0.35em; background: var(--mustard); border: 2px solid var(--text); }
+
+/* ---------- map controls ---------- */
+.globe .maplibregl-ctrl-group button { width: 40px; height: 40px; }
+.globe .maplibregl-ctrl-bottom-right { right: env(safe-area-inset-right); }
+.globe .maplibregl-ctrl-bottom-left { left: env(safe-area-inset-left); }
+
+/* a bigger area to tap than the 24px icon */
+.globe .maplibregl-ctrl-attrib-button::after { content: ""; position: absolute; inset: -8px; }
+
+/* ---------- motion ---------- */
+.count-up { font-variant-numeric: tabular-nums; }
+
+/* 3rd, 2nd, then 1st rise out of the floor */
+.podium { overflow: clip; overflow-clip-margin: 4px; }
+.host-final .step { animation: rise 0.55s steps(14) backwards; }
+@keyframes rise { from { transform: translateY(105%); } }
+
+.confetti { position: fixed; inset: 0; overflow: hidden; pointer-events: none; z-index: 5; }
+.confetti i { position: absolute; top: -14px; width: 12px; height: 12px; background: var(--accent); animation: confetti 2s steps(26) both; }
+.confetti i:nth-child(4n+1) { background: var(--mustard); border: 2px solid var(--text); }
+.confetti i:nth-child(4n+2) { background: var(--ocean); }
+.confetti i:nth-child(4n+3) { width: 8px; height: 8px; background: var(--text); }
+@keyframes confetti {
+  80% { opacity: 1; }
+  to { transform: translate(24px, 85vh); opacity: 0; }
+}
+
+/* daily result, straight after the last round: the guesses drop in one by one */
+.daily-result.enter .daily-rounds li { animation: drop-in 0.25s steps(6) backwards; }
+.daily-result.enter .daily-rounds li:nth-child(2) { animation-delay: 0.12s; }
+.daily-result.enter .daily-rounds li:nth-child(3) { animation-delay: 0.24s; }
+.daily-result.enter .daily-rounds li:nth-child(4) { animation-delay: 0.36s; }
+.daily-result.enter .daily-rounds li:nth-child(5) { animation-delay: 0.48s; }
+@keyframes drop-in { from { transform: translateY(-14px); opacity: 0; } }
+
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after { animation: none !important; transition: none !important; }
+  .confetti { display: none; }
+}
+
+/* ---------- small screens ---------- */
+.center-page { min-height: 100dvh; }
+.play-bar, .host-bar { padding-left: max(16px, env(safe-area-inset-left)); padding-right: max(16px, env(safe-area-inset-right)); }
+/* the same height with and without a pin, so the globe doesn't jump when the button appears */
+.play-foot { display: grid; align-content: center; min-height: 82px; }
+.play-foot > .btn { justify-self: center; max-width: 480px; }
+
+@media (pointer: coarse), (max-width: 520px) {
+  .icon-btn { min-width: 40px; min-height: 40px; }
+  .btn-sm, .set-load { min-height: 40px; }
+  .teacher-link, .practice-link, .daily-links a, .daily-intro a { display: inline-flex; align-items: center; min-height: 40px; }
+  .toggle, .seg button, .field input[type="range"] { min-height: 40px; }
+}
+@media (max-width: 520px) {
+  .play-bar { padding-left: 12px; padding-right: 12px; }
+  .play-foot { padding: 10px 12px calc(12px + env(safe-area-inset-bottom)); }
+  .play-foot .country-facts { font-size: 0.95rem; }
+  .key-help { font-size: 0.85rem; }
+  .play-bar .bar-left, .play-bar .bar-right { gap: 8px; }
+  .play-bar .round { font-size: 0.65rem; line-height: 1.6; white-space: normal; }
+  .page.final-student:not(.practice-summary) h1 { font-size: clamp(1.3rem, 6.4vw, 2rem); }
+}
+
+/* a phone on its side: the footer moves next to the globe, which would otherwise be a thin strip */
+@media (max-height: 480px) and (min-width: 560px) {
+  .play { grid-template-columns: minmax(0, 1fr) minmax(230px, 34%); grid-template-rows: auto minmax(0, 1fr); }
+  .play > .play-bar { grid-area: 1 / 1 / 2 / 3; padding-block: 6px; }
+  .play > .play-foot {
+    grid-area: 2 / 2; border-top: 0; border-left: 3px solid var(--text); overflow: auto; align-content: safe center;
+    padding-right: max(16px, env(safe-area-inset-right)); padding-bottom: calc(12px + env(safe-area-inset-bottom));
+  }
+  .play-bar .prompt { font-size: 0.9rem; }
+  .play-bar .round { font-size: 0.65rem; }
+  .play-foot .country-facts { font-size: 0.85rem; line-height: 1.25; }
+  .play-foot .result-card { gap: 0 1em; }
+  .play-foot .practice-result { gap: 6px; }
+  .practice-result .btn { position: sticky; bottom: 0; }
+  .play-bar .timer { width: 44px; height: 44px; font-size: 1.05rem; }
+  .play .solo-actions { flex-direction: column; }
+  .play .solo-actions .btn { width: 100%; }
+}

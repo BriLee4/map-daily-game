@@ -64,6 +64,8 @@ interface GameState {
   roundMs?: number;
   /** rounds the teacher skipped */
   skipped?: number[];
+  /** the region every round is in, null when they differ */
+  region?: string | null;
 }
 
 interface Attachment {
@@ -78,6 +80,8 @@ export interface InitParams {
   countries: RoundCountry[];
   /** teacher's dashboard label, e.g. "Period 3"; only stored in D1 */
   label?: string | null;
+  /** the region every round is in, null when they differ */
+  region: string | null;
 }
 
 const LOBBY_TTL_MS = 12 * 60 * 60 * 1000; // an unfinished game is cleaned up after 12h
@@ -118,6 +122,7 @@ export class Party extends DurableObject<Env> {
       players: {},
       bannedKeys: [],
       savedToD1: false,
+      region: p.region,
     };
     this.countries = p.countries;
     await this.ctx.storage.put("countries", p.countries);
@@ -620,6 +625,7 @@ export class Party extends DurableObject<Env> {
       skippedRounds: s.skipped ?? [],
       serverNow: Date.now(),
       country: countryName && s.phase !== "lobby" && s.phase !== "final" ? { name: countryName } : null,
+      region: s.region ?? null,
       players,
       heat,
       reveal,

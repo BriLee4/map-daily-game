@@ -22,7 +22,6 @@
 /* the projector sidebar: long lists scroll, the buttons stay in view */
 .host-side > * { flex-shrink: 0; }
 .host-side > .side-scroll { flex: 1 1 0; min-height: 90px; overflow: auto; padding: 4px; margin: -4px; }
-.host-side > .side-scroll:focus-visible { outline: 3px solid var(--accent); }
 .host-side .btn-ghost { margin-top: 0; }
 .host-side h2 { margin: 0; overflow-wrap: anywhere; }
 .host-side .stat .n { font-size: 2rem; line-height: 1; }
@@ -87,7 +86,7 @@
 .final-student h2 { font-size: 0.95rem; margin: 0.8rem 0 0; text-align: left; }
 .my-rounds { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; text-align: left; }
 .my-rounds li { display: grid; grid-template-columns: 1.6em minmax(0, 1fr) auto 5.2em; gap: 8px; align-items: baseline; padding: 8px 10px; border: 2px solid var(--text); background: var(--surface); }
-.my-rounds .rank { font-weight: 900; color: var(--accent); }
+.my-rounds .rank { font-weight: 900; color: var(--accent-strong); }
 .my-rounds .score { text-align: right; font-weight: 800; font-variant-numeric: tabular-nums; }
 .my-rounds .skipped { border-style: dashed; background: transparent; }
 @media (max-width: 420px) {

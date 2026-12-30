@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { fmt, km } from "../components/bits";
+import { CountUp, fmt, km } from "../components/bits";
 import { SoloGame, type SoloRound } from "../components/SoloGame";
 import { allCountries, getCountry, loadCountries } from "../lib/countries";
 import { loadGame, loadHistory, onDailyChange, recordResult, saveGame, useNow, type DailyGame } from "../lib/daily";
@@ -108,6 +108,15 @@ export function Daily() {
       initial={game.rounds}
       onRound={onRound}
       onDone={() => { setLeftGame(true); setJustFinished(true); }}
+      onLeave={() => navigate("/")}
+      leaveNote={{
+        title: "Leave for now?",
+        body: record ? "Your result is saved on this device."
+          : game.n === today() ? `Your progress is saved on this device. You can finish #${game.n} until midnight.`
+          : `It's past midnight, so #${game.n} can only be finished now. The next puzzle is ready.`,
+        action: "Leave",
+        cancel: "Keep playing",
+      }}
     />
   );
 }
@@ -148,10 +157,10 @@ function Result({ record, game, history, focus, onNext }: {
   const average = Math.round(history.reduce((s, r) => s + dailyTotal(r), 0) / history.length);
   const total = dailyTotal(record);
   return (
-    <main className="page daily-result">
+    <main className={`page daily-result ${focus ? "enter" : ""}`}>
       <header>
         <p className="daily-date">Daily Challenge <strong>#{record.n}</strong> · {puzzleDate(record.n)}</p>
-        <h1 ref={heading} tabIndex={-1}>{fmt(total)}<span className="sr-only"> points</span></h1>
+        <h1 ref={heading} tabIndex={-1}><span aria-hidden="true"><CountUp value={total} from={focus ? 0 : total} /></span><span className="sr-only">{fmt(total)} points</span></h1>
         <p>out of {fmt(DAILY_MAX)}</p>
       </header>
 

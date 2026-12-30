@@ -1,4 +1,6 @@
+import { useLayoutEffect, useRef, useState } from "react";
 import type { PublicPlayer } from "../../shared/protocol";
+import { reducedMotion } from "../lib/motion";
 
 export function Timer({ seconds, total, paused = false }: { seconds: number; total: number; paused?: boolean }) {
   const pct = total > 0 ? Math.min(100, (seconds / total) * 100) : 0;
@@ -14,18 +16,50 @@ export function Timer({ seconds, total, paused = false }: { seconds: number; tot
   );
 }
 
-export function Leaderboard({
-  players,
-  highlightId,
-  limit,
-  roundScores,
-  onKick,
-}: {
+/** Counts up to a number it is given, starting from the last one it showed. The text is set directly, so a
+ * leaderboard of 60 doesn't re-render on every frame. */
+export function CountUp({ value, from = 0 }: { value: number; from?: number }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  const shown = useRef(from);
+  useLayoutEffect(() => {
+    const el = ref.current!;
+    const start = shown.current;
+    const show = (n: number) => { shown.current = n; el.textContent = fmt(n); };
+    if (start === value || reducedMotion()) return show(value);
+    show(start);
+    const begun = performance.now();
+    let frame = requestAnimationFrame(function step(now) {
+      const k = Math.max(0, Math.min(1, (now - begun) / 700));
+      show(Math.round(start + (value - start) * (1 - (1 - k) ** 3)));
+      if (k < 1) frame = requestAnimationFrame(step);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [value]);
+  return <span ref={ref} className="count-up">{fmt(value)}</span>;
+}
+
+/**
+ * For a button that appears where the one just pressed was: the second half of a double click, or a key
+ * that is still held down, must not press this one too.
+ */
+export function FollowUpButton({ onClick, ...rest }: Omit<React.ComponentProps<"button">, "onClick"> & { onClick: () => void }) {
+  const [shownAt] = useState(() => performance.now());
+  return (
+    <button
+      autoFocus
+      {...rest}
+      onKeyDown={(e) => { if (e.repeat && (e.key === "Enter" || e.key === " ")) e.preventDefault(); }}
+      onClick={(e) => { if (e.detail < 2 || performance.now() - shownAt > 500) onClick(); }}
+    />
+  );
+}
+
+export function Leaderboard({ players, highlightId, limit, roundScores }: {
   players: PublicPlayer[];
   highlightId?: string;
   limit?: number;
+  /** points from the round just played; the board then opens as it was before and moves into place */
   roundScores?: Map<string, number>;
-  onKick?: (p: PublicPlayer) => void;
 }) {
   const ranked = rankPlayers(players);
   let rows = limit ? ranked.slice(0, limit) : ranked;
@@ -34,8 +68,26 @@ export function Leaderboard({
     const me = ranked.find((r) => r.p.id === highlightId);
     if (me) rows = [...rows, me];
   }
+
+  const list = useRef<HTMLOListElement>(null);
+  const before = (p: PublicPlayer) => p.score - (roundScores?.get(p.id) ?? 0);
+  const shownOrder = useRef<string[]>(undefined);
+  shownOrder.current ??= [...rows].sort((a, b) => before(b.p) - before(a.p)).map((r) => r.p.id);
+  const order = rows.map((r) => r.p.id);
+  useLayoutEffect(() => {
+    const old = shownOrder.current!;
+    shownOrder.current = order;
+    if (reducedMotion()) return;
+    const items = [...list.current!.children] as HTMLElement[];
+    items.forEach((el, i) => {
+      const from = items[old.indexOf(order[i])];
+      if (!from || from === el) return;
+      el.animate([{ transform: `translateY(${from.offsetTop - el.offsetTop}px)` }, { transform: "none" }], { duration: 600, delay: 250, easing: "ease-in-out", fill: "backwards" });
+    });
+  }, [order.join()]);
+
   return (
-    <ol className="leaderboard">
+    <ol className="leaderboard" ref={list}>
       {rows.map(({ p, rank }) => (
         <li key={p.id} className={p.id === highlightId ? "me" : ""}>
           <span className="rank">{rank}</span>
@@ -46,12 +98,7 @@ export function Leaderboard({
           {roundScores && (roundScores.has(p.id)
             ? <span className="delta">+{fmt(roundScores.get(p.id)!)}</span>
             : <span className="delta none">no guess</span>)}
-          <span className="score">{fmt(p.score)}</span>
-          {onKick && (
-            <button className="icon-btn" onClick={() => onKick(p)} aria-label={`Remove ${p.name}`} title="Remove">
-              ×
-            </button>
-          )}
+          <span className="score">{roundScores ? <CountUp value={p.score} from={before(p)} /> : fmt(p.score)}</span>
         </li>
       ))}
     </ol>

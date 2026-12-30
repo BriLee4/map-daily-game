@@ -233,8 +233,22 @@ assert(detail.report.map((r) => `${r.countryId}:${r.status}:${r.noAnswer}`).join
 const liveCsv = await (await fetch(BASE + `/api/host/games/${lg.id}.csv`)).text();
 assert(liveCsv.split("\r\n")[1] === '"1","Ana","5000","5000","0","","","skipped","","skipped","","not played",""', "CSV marks skipped and unplayed rounds");
 
+assert(S().region === null, "a game across regions names no region");
+const regionOf = async (body) => {
+  const g = await create({ timerSeconds: 10, ...body });
+  const c = client(`/api/host/party/${g.code}/ws`); await c.open; await c.wait((c) => c.last);
+  const { region } = c.last.state;
+  c.send({ t: "finish" }); await c.wait((c) => c.last.state.phase === "final");
+  return region;
+};
+assert((await regionOf({ mode: "custom", countryIds: ["US-TX", "US-OH"] })) === "United States", "hand-picked places in one region share it");
+assert((await regionOf({ mode: "custom", countryIds: ["US-TX", "FRA"] })) === null, "one place elsewhere: no region");
+assert((await regionOf({ mode: "custom", countryIds: ["BDI"] })) === null, "a single hand-picked place doesn't give its region away");
+assert((await regionOf({ mode: "random", rounds: 1 })) === null, "a whole-world draw never names a region");
+
 // a game cancelled in the lobby leaves nothing behind
 const off = client(`/api/host/party/${south.code}/ws`); await off.open; await off.wait((c) => c.last);
+assert(off.last.state.region === "South America", "a random game in one region tells players the region");
 off.send({ t: "finish" }); await off.wait((c) => c.last.state.phase === "final");
 assert(!(await (await fetch(BASE + "/api/host/games")).json()).games.some((x) => x.code === south.code), "cancelled game isn't kept in the history");
 process.exit();

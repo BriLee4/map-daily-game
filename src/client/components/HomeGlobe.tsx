@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { scoreGuess, type Position } from "../../shared/geo";
 import { getCountry, loadCountries } from "../lib/countries";
+import { reducedMotion } from "../lib/motion";
 import { Globe, type GlobeResultLine } from "./Globe";
 
 /**
@@ -45,7 +46,7 @@ export default function HomeGlobe() {
   const [ready, setReady] = useState(false);
   const [i, setI] = useState(0);
   const [stage, setStage] = useState<"turn" | "heat" | "reveal">("turn");
-  const reduced = useMemo(() => matchMedia("(prefers-reduced-motion: reduce)").matches, []);
+  const reduced = useMemo(reducedMotion, []);
 
   useEffect(() => void loadCountries().then(() => setReady(true)), []);
 

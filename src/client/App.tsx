@@ -17,9 +17,20 @@ export function App() {
   useEffect(() => {
     if (joinCode) navigate(`/play/${joinCode}`, true);
   }, [joinCode]);
+  useEffect(() => { document.title = titleOf(path); }, [path]);
   if (joinCode) return null;
 
   return <Suspense fallback={<div className="center-page">Loading…</div>}>{route(path)}</Suspense>;
+}
+
+const SITE = "Geo Map Quiz";
+function titleOf(path: string): string {
+  const code = path.match(/^\/(?:play|join|host\/party)\/([A-Za-z0-9]{6})\/?$/)?.[1].toUpperCase();
+  if (code) return `Game ${code} · ${SITE}`;
+  if (/^\/host\/?$/.test(path)) return `Teacher · ${SITE}`;
+  if (/^\/practice\/?$/.test(path)) return `Practice · ${SITE}`;
+  if (/^\/daily\/?$/.test(path)) return `Daily Challenge · ${SITE}`;
+  return `${SITE}: find the place on the globe`;
 }
 
 function route(path: string) {

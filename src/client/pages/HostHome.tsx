@@ -2,12 +2,14 @@ import { useEffect, useMemo, useState } from "react";
 import type { Difficulty } from "../../shared/facts";
 import { countMatches, type PoolCounts, type PoolFilter } from "../../shared/filter";
 import { LEGACY_USA, US_REGION } from "../../shared/pool";
+import { shuffled } from "../../shared/practice";
 import { LIMITS } from "../../shared/protocol";
 import type { RoundReport } from "../../shared/report";
 import { ClassReport } from "../components/ClassReport";
 import { useConfirm } from "../components/ConfirmDialog";
 import { fmt } from "../components/bits";
 import { allCountries, getCountry, loadCountries, type CountryFeature } from "../lib/countries";
+import { reducedMotion } from "../lib/motion";
 import { navigate } from "../lib/router";
 
 const TIMERS = [15, 20, 30, 45, 60, 90, 120];
@@ -80,7 +82,7 @@ export function HostHome() {
   const live = games?.filter(isLive) ?? [];
   const reuse = (d: Draft) => {
     setDraft(d);
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    window.scrollTo({ top: 0, behavior: reducedMotion() ? "auto" : "smooth" });
   };
 
   if (authError)
@@ -313,7 +315,7 @@ function CountryPicker({ picked, setPicked }: { picked: string[]; setPicked: (f:
   const addOne = (id: string) => { setPicked((p) => [...p, id]); setQ(""); setNote(null); };
   const addContinent = (name: string, ids: string[]) => {
     // shuffled so the rounds don't run alphabetically
-    const chosen = shuffle(ids).slice(0, room);
+    const chosen = shuffled(ids).slice(0, room);
     setPicked((p) => [...p, ...chosen]);
     setQ("");
     setNote(chosen.length < ids.length
@@ -498,12 +500,3 @@ const inText = (region: string) => (region === US_REGION ? `the ${region}` : reg
 const date = (g: PastGame) => new Date(g.created_at).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
 const title = (g: PastGame) => g.label || date(g);
 const plural = (n: number, word: string, many = `${word}s`) => `${n} ${n === 1 ? word : many}`;
-
-function shuffle<T>(arr: T[]): T[] {
-  const a = arr.slice();
-  for (let i = a.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [a[i], a[j]] = [a[j], a[i]];
-  }
-  return a;
-}

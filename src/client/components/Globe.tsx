@@ -1,14 +1,17 @@
 import type * as GeoJSON from "geojson";
-import { Map as MLMap, Marker, NavigationControl, setWorkerUrl, type FilterSpecification, type GeoJSONSource, type StyleSpecification } from "maplibre-gl";
+import { AttributionControl, Map as MLMap, Marker, NavigationControl, setWorkerUrl, type FilterSpecification, type GeoJSONSource, type StyleSpecification } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 // MapLibre 6 finds its web worker relative to its own module URL, which breaks once Vite
 // pre-bundles / fingerprints it. The worker is self-contained, so hand Vite the file directly.
 import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { bbox, haversineKm, type Position } from "../../shared/geo";
-import { zoomFor, type View } from "../../shared/view";
+import { zoomFor } from "../../shared/view";
 import { getCountry, loadCountries, type CountryCollection, type CountryFeature } from "../lib/countries";
+import { usingKeyboard } from "../lib/keyboard";
 import lakes from "../lib/lakes.json";
+import { reducedMotion } from "../lib/motion";
+import { regionView } from "../lib/regions";
 
 export interface GlobeResultLine {
   guess: Position;
@@ -35,8 +38,10 @@ export interface GlobeProps {
   focus?: Position[] | null;
   /** when this changes, return to the start view (e.g. new round) */
   resetKey?: string | number;
-  /** part of the globe to open on and return to (default: the neutral world view) */
-  startView?: View | null;
+  /** region to open on and return to (default: the neutral world view) */
+  startRegion?: string | null;
+  /** key that hands in the pin while the globe has focus, and what it does ("locks it in") */
+  submit?: { key: string; does: string; run: () => void };
   /** look-only globe (home page): no interaction, no controls, transparent background */
   decorative?: boolean;
   /** fly to this point at a zoom that shows the whole globe */
@@ -48,6 +53,9 @@ setWorkerUrl(workerUrl);
 
 const DEFAULT_CENTER: Position = [10, 20];
 const DEFAULT_ZOOM = 1.4;
+/** Shift + arrow key: small steps, in px, for lining up the crosshair. */
+const NUDGE: Record<string, [number, number]> = { ArrowLeft: [-15, 0], ArrowRight: [15, 0], ArrowUp: [0, -15], ArrowDown: [0, 15] };
+const degrees = (n: number, plus: string, minus: string) => `${Math.abs(Math.round(n))} degrees ${n < 0 ? minus : plus}`;
 
 const EMPTY: GeoJSON.FeatureCollection = { type: "FeatureCollection", features: [] };
 
@@ -181,14 +189,20 @@ function baseStyle(countries: CountryCollection, decorative = false): StyleSpeci
   };
 }
 
-export function Globe({ onPick, pin, pinAvatar, heat, answerId, results, focus, resetKey, startView, decorative, lookAt, className }: GlobeProps) {
+export function Globe({ onPick, pin, pinAvatar, heat, answerId, results, focus, resetKey, startRegion, submit, decorative, lookAt, className }: GlobeProps) {
   const el = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MLMap | null>(null);
   const [ready, setReady] = useState(false);
   const pickRef = useRef(onPick);
   pickRef.current = onPick;
-  const startRef = useRef(startView);
-  startRef.current = startView;
+  const startRef = useRef(startRegion);
+  startRef.current = startRegion;
+  const submitRef = useRef(submit);
+  submitRef.current = submit;
+  /** the globe has focus and is being used from the keyboard */
+  const [keyboard, setKeyboard] = useState(false);
+  const [dropped, setDropped] = useState("");
+  const helpId = useId();
 
   useEffect(() => {
     let disposed = false;
@@ -204,13 +218,25 @@ export function Globe({ onPick, pin, pinAvatar, heat, answerId, results, focus, 
         minZoom: decorative ? -2 : 0.8,
         maxZoom: 9,
         interactive: !decorative,
-        attributionControl: decorative ? false : { compact: true, customAttribution: "Borders: Natural Earth" },
+        attributionControl: false,
         dragRotate: false,
         pitchWithRotate: false,
         touchPitch: false,
       });
       m.touchZoomRotate.disableRotation();
-      if (!decorative) m.addControl(new NavigationControl({ showCompass: false }), "bottom-right");
+      m.keyboard.disableRotation();
+      if (!decorative) {
+        m.addControl(new NavigationControl({ showCompass: false }), "bottom-right");
+        m.addControl(new AttributionControl({ compact: true, customAttribution: "Borders: Natural Earth" }), "bottom-left");
+        const canvas = m.getCanvas();
+        canvas.setAttribute("role", "application"); // so screen readers pass the arrow keys on
+        canvas.setAttribute("aria-label", "Globe");
+        canvas.setAttribute("aria-describedby", helpId);
+        canvas.addEventListener("focus", () => setKeyboard(usingKeyboard()));
+        canvas.addEventListener("blur", () => setKeyboard(false));
+        canvas.addEventListener("pointerdown", () => setKeyboard(false));
+        canvas.addEventListener("keydown", (e) => onKey(e, m));
+      }
       m.on("click", (e) => {
         // Ignore taps in space around the globe: off-surface points unproject to the horizon,
         // so they don't round-trip back to the pixel that was tapped.
@@ -223,6 +249,26 @@ export function Globe({ onPick, pin, pinAvatar, heat, answerId, results, focus, 
       map = m;
       mapRef.current = m;
     });
+    /** MapLibre moves the view with the arrow keys and zooms with + and -; the rest is ours. */
+    const onKey = (e: KeyboardEvent, m: MLMap) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.key !== "Tab" && e.key !== "Shift") setKeyboard(true);
+      const step = e.shiftKey && NUDGE[e.key];
+      if (step) {
+        e.preventDefault();
+        e.stopPropagation();
+        m.panBy(step, { duration: 100 });
+      } else if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        if (e.repeat || !pickRef.current) return;
+        const { lng, lat } = m.getCenter().wrap();
+        pickRef.current([lng, lat]);
+        setDropped(`Pin dropped at ${degrees(lat, "north", "south")}, ${degrees(lng, "east", "west")}.`);
+      } else if (!e.repeat && submitRef.current && e.key.toLowerCase() === submitRef.current.key) {
+        e.preventDefault();
+        submitRef.current.run();
+      }
+    };
     const ro = new ResizeObserver(() => mapRef.current?.resize());
     if (el.current) ro.observe(el.current);
     return () => {
@@ -298,6 +344,9 @@ export function Globe({ onPick, pin, pinAvatar, heat, answerId, results, focus, 
     if (!ready || !map || resetKey === undefined) return;
     map.resize(); // the footer may just have changed height
     map.flyTo({ ...startCamera(map.getContainer(), startRef.current), duration: 1200 });
+    setDropped("");
+    // The button a keyboard player pressed to get here is gone, so carry on from the globe.
+    if (usingKeyboard() && pickRef.current && (!document.activeElement || document.activeElement === document.body)) map.getCanvas().focus({ preventScroll: true });
   }, [ready, resetKey]);
 
   const lookKey = lookAt ? lookAt.join(",") : "";
@@ -322,11 +371,27 @@ export function Globe({ onPick, pin, pinAvatar, heat, answerId, results, focus, 
     frame(map, pts);
   }, [ready, focusKey]);
 
-  return <div ref={el} className={`globe ${className ?? ""}`} />;
+  return (
+    <div className={`globe ${className ?? ""}`}>
+      <div ref={el} className="globe-map" />
+      {!decorative && (
+        <>
+          {keyboard && onPick && <span className="crosshair" aria-hidden="true" />}
+          <p id={helpId} className={keyboard && onPick ? "key-help" : "sr-only"}>
+            <span><kbd>Arrow keys</kbd> move the globe</span> <span><kbd>+</kbd> <kbd>-</kbd> zoom</span>{" "}
+            {onPick && <span><kbd>Enter</kbd> drops your pin</span>}{" "}
+            {onPick && submit && <span><kbd>{submit.key.toUpperCase()}</kbd> {submit.does}</span>}
+          </p>
+          <span className="sr-only" role="status">{dropped}</span>
+        </>
+      )}
+    </div>
+  );
 }
 
-/** Where a round opens. A start view fills most of the box, with some sea and context around it. */
-function startCamera(box: HTMLElement, view: View | null | undefined): { center: Position; zoom: number } {
+/** Where a round opens. A region fills most of the box, with some sea and context around it. */
+function startCamera(box: HTMLElement, region: string | null | undefined): { center: Position; zoom: number } {
+  const view = regionView(region);
   if (!view) return { center: DEFAULT_CENTER, zoom: DEFAULT_ZOOM };
   const tall = { ...view, radiusKm: view.halfHeightKm ?? view.radiusKm };
   const zoom = Math.min(zoomFor(view, 0.84 * box.clientWidth, 3.4), zoomFor(tall, 0.84 * box.clientHeight, 3.4));
@@ -386,14 +451,12 @@ function globeRadiusPx(map: MLMap): number {
   return Math.hypot(c1.x - c0.x, c1.y - c0.y) / Math.sin(Math.PI / 180);
 }
 
-const prefersReducedMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
-
 /** Turn the globe to face `center`, zoomed so the whole globe fits the box. */
 function showWhole(map: MLMap, center: Position) {
   const box = Math.min(map.getCanvas().clientWidth || 300, map.getCanvas().clientHeight || 300);
   const r = globeRadiusPx(map);
   const zoom = r > 0 ? map.getZoom() + Math.log2((0.46 * box) / r) : 0;
-  map.flyTo({ center, zoom, duration: prefersReducedMotion() ? 0 : 2400, essential: false });
+  map.flyTo({ center, zoom, duration: reducedMotion() ? 0 : 2400, essential: false });
 }
 
 function point(p: Position, properties: Record<string, unknown>): GeoJSON.Feature {

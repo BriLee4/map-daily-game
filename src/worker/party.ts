@@ -1,5 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
 import { scoreGuess, type CountryGeometry, type Position } from "../shared/geo";
+import { buildReport, type RoundEntry } from "../shared/report";
 import {
   AVATARS,
   DEFAULT_AVATAR,
@@ -9,6 +10,7 @@ import {
   type Phase,
   type PublicPlayer,
   type PublicState,
+  type RecapRound,
   type RoundResult,
   type ServerMessage,
   type YouState,
@@ -55,6 +57,13 @@ interface GameState {
   players: Record<string, Player>;
   bannedKeys: string[];
   savedToD1: boolean;
+  // Added later, so games stored before that deploy don't have these:
+  /** time left when the teacher paused the question; set only while paused (endsAt is null then) */
+  pausedMs?: number | null;
+  /** full length of the current round, including added time */
+  roundMs?: number;
+  /** rounds the teacher skipped */
+  skipped?: number[];
 }
 
 interface Attachment {
@@ -74,6 +83,8 @@ export interface InitParams {
 const LOBBY_TTL_MS = 12 * 60 * 60 * 1000; // an unfinished game is cleaned up after 12h
 const FINISHED_TTL_MS = 6 * 60 * 60 * 1000; // live state kept 6h after the game ends (results are in D1)
 const GUESS_GRACE_MS = 750; // network slack after the timer hits zero
+const MIN_PAUSED_MS = 3000; // pausing at the last moment still leaves time to react after resuming
+const SAVE_RETRY_MS = 60_000; // when D1 couldn't be reached at the end of a game
 const KEY_RE = /^[A-Za-z0-9-]{16,64}$/;
 
 export class Party extends DurableObject<Env> {
@@ -208,12 +219,20 @@ export class Party extends DurableObject<Env> {
       return;
     }
     const expires = this.expiresAt();
+    if (s.phase === "final" && !s.savedToD1) {
+      const saved = await this.saveResults().then(() => true, (e) => (console.error(e), false));
+      if (!saved && now < expires) {
+        await this.ctx.storage.setAlarm(now + SAVE_RETRY_MS);
+        return;
+      }
+    }
     if (now >= expires) {
       if (Object.keys(s.players).length === 0) {
         // abandoned lobby: don't clutter the teacher's history
         await this.env.DB.prepare(`DELETE FROM games WHERE id = ?`).bind(s.gameId).run();
       } else if (s.phase !== "final") {
-        await this.finish(); // persist whatever was played
+        await this.endGame(); // persist whatever was played, also when it was left paused
+        if (!s.savedToD1) return; // finish() has set an alarm to try again
       }
       for (const ws of this.ctx.getWebSockets()) ws.close(4000, "expired");
       await this.ctx.storage.deleteAll();
@@ -240,6 +259,49 @@ export class Party extends DurableObject<Env> {
       case "endRound":
         if (s.phase === "question") await this.closeRound();
         return;
+      case "pause": {
+        if (s.phase !== "question" || !s.endsAt) return;
+        const left = s.endsAt - Date.now();
+        if (left <= 0) return this.closeRound(); // time was already up; the alarm just hasn't fired yet
+        s.pausedMs = Math.max(left, MIN_PAUSED_MS);
+        s.endsAt = null;
+        await this.save();
+        // The round timer is off. If nobody comes back, the normal cleanup still happens.
+        await this.ctx.storage.setAlarm(this.expiresAt());
+        this.broadcast();
+        return;
+      }
+      case "resume":
+        if (s.phase !== "question" || !this.paused()) return;
+        s.endsAt = Date.now() + s.pausedMs!;
+        s.pausedMs = null;
+        await this.save();
+        await this.ctx.storage.setAlarm(s.endsAt);
+        // Someone may have been removed or left during the pause, so everyone still here can be locked in.
+        if (!(await this.maybeAutoClose())) this.broadcast();
+        return;
+      case "addTime": {
+        if (s.phase !== "question") return;
+        const total = this.roundMs() + LIMITS.addSeconds * 1000;
+        if (total > LIMITS.maxRoundSeconds * 1000)
+          throw new Error(`A round can be at most ${LIMITS.maxRoundSeconds / 60} minutes long.`);
+        s.roundMs = total;
+        if (this.paused()) {
+          s.pausedMs! += LIMITS.addSeconds * 1000;
+        } else {
+          s.endsAt = Math.max(s.endsAt ?? 0, Date.now()) + LIMITS.addSeconds * 1000;
+          await this.ctx.storage.setAlarm(s.endsAt);
+        }
+        await this.save();
+        this.broadcast();
+        return;
+      }
+      case "skip":
+        if (s.phase !== "question" || msg.roundIndex !== s.roundIndex) return;
+        this.markSkipped();
+        if (s.roundIndex + 1 >= s.settings.countryIds.length) await this.finish();
+        else await this.startRound(s.roundIndex + 1);
+        return;
       case "reveal":
         if (s.phase !== "heatmap") return;
         s.phase = "reveal";
@@ -253,8 +315,8 @@ export class Party extends DurableObject<Env> {
         return;
       case "finish":
         if (s.phase === "final") return;
-        if (s.phase === "question") await this.closeRound(false);
-        await this.finish();
+        if (s.phase === "lobby") await this.cancel();
+        else await this.endGame();
         return;
       case "kick": {
         const p = s.players[msg.playerId];
@@ -282,7 +344,9 @@ export class Party extends DurableObject<Env> {
     const s = this.state!;
     s.phase = "question";
     s.roundIndex = i;
-    s.endsAt = Date.now() + s.settings.timerSeconds * 1000;
+    s.roundMs = s.settings.timerSeconds * 1000;
+    s.pausedMs = null;
+    s.endsAt = Date.now() + s.roundMs;
     await this.save();
     await this.ctx.storage.setAlarm(s.endsAt);
     this.broadcast();
@@ -303,26 +367,78 @@ export class Party extends DurableObject<Env> {
     }
     s.phase = "heatmap";
     s.endsAt = null;
+    s.pausedMs = null;
     await this.save();
     await this.ctx.storage.setAlarm(this.expiresAt());
     if (broadcast) this.broadcast();
   }
 
+  private paused(): boolean {
+    return this.state!.pausedMs != null;
+  }
+
+  private roundMs(): number {
+    return this.state!.roundMs ?? this.state!.settings.timerSeconds * 1000;
+  }
+
+  /** The current round won't count: drop its guesses so nobody scores or shows a miss. */
+  private markSkipped(): void {
+    const s = this.state!;
+    s.skipped = [...(s.skipped ?? []), s.roundIndex];
+    for (const p of Object.values(s.players)) delete p.rounds[s.roundIndex];
+  }
+
+  /** End the game early, from any phase. */
+  private async endGame(): Promise<void> {
+    const s = this.state!;
+    if (s.phase === "question") {
+      // Guesses already on the map still count. If there are none, the class never really played this one.
+      if (Object.values(s.players).some((p) => p.rounds[s.roundIndex])) await this.closeRound(false);
+      else this.markSkipped();
+    }
+    await this.finish();
+  }
+
+  /** The teacher called the game off in the lobby: nothing was played, so it isn't kept in the history. */
+  private async cancel(): Promise<void> {
+    const s = this.state!;
+    await this.env.DB.prepare(`DELETE FROM games WHERE id = ?`).bind(s.gameId).run();
+    s.savedToD1 = true;
+    await this.finish();
+  }
+
   private async finish(): Promise<void> {
     const s = this.state!;
     s.phase = "final";
+    s.pausedMs = null;
     s.endsAt = Date.now(); // reused as "finished at" for the TTL
     await this.save();
     await this.ctx.storage.setAlarm(this.expiresAt());
     this.broadcast();
-    await this.saveResults();
+    try {
+      await this.saveResults();
+    } catch (e) {
+      console.error(e);
+      await this.ctx.storage.setAlarm(Date.now() + SAVE_RETRY_MS);
+    }
+  }
+
+  /** Each player's rounds as stored in D1. Rounds nobody scored on also say why. */
+  private roundEntries(p: Player): RoundEntry[] {
+    const s = this.state!;
+    return s.settings.countryIds.map((_, i): RoundEntry => {
+      const r = p.rounds[i];
+      if (r?.score !== undefined) return { score: r.score, km: r.km! };
+      if (s.skipped?.includes(i)) return { none: "skipped" };
+      if (i > s.roundIndex) return { none: "notPlayed" };
+      return Object.values(s.players).some((o) => o.rounds[i]?.score !== undefined) ? null : { none: "nobody" };
+    });
   }
 
   private async saveResults(): Promise<void> {
     const s = this.state!;
     if (s.savedToD1) return;
     const board = this.leaderboard();
-    const rounds = s.settings.countryIds.length;
     const stmts = [
       this.env.DB.prepare(`UPDATE games SET finished_at = ?, player_count = ? WHERE id = ?`).bind(
         s.endsAt, board.length, s.gameId),
@@ -331,11 +447,7 @@ export class Party extends DurableObject<Env> {
         this.env.DB.prepare(
           `INSERT INTO game_players (game_id, rank, player_name, total_score, round_scores) VALUES (?, ?, ?, ?, ?)`,
         ).bind(
-          s.gameId, rank, player.name, score,
-          JSON.stringify(Array.from({ length: rounds }, (_, i) => {
-            const r = player.rounds[i];
-            return r && r.score !== undefined ? { score: r.score, km: r.km } : null;
-          })),
+          s.gameId, rank, player.name, score, JSON.stringify(this.roundEntries(player)),
         ),
       ),
     ];
@@ -382,7 +494,7 @@ export class Party extends DurableObject<Env> {
     }
 
     if (msg.t === "lock") {
-      if (s.phase !== "question") return;
+      if (s.phase !== "question" || this.paused()) return;
       const r = p.rounds[s.roundIndex];
       if (!r || r.locked) return;
       r.locked = true;
@@ -391,10 +503,10 @@ export class Party extends DurableObject<Env> {
     }
   }
 
-  /** When every connected player has locked in, end the round early. */
+  /** When every connected player has locked in, end the round early (never while paused). */
   private async maybeAutoClose(): Promise<boolean> {
     const s = this.state!;
-    if (s.phase !== "question") return false;
+    if (s.phase !== "question" || this.paused()) return false;
     const connected = this.connectedKeys();
     const active = Object.values(s.players).filter((p) => connected.has(p.key));
     if (active.length === 0) return false;
@@ -502,12 +614,19 @@ export class Party extends DurableObject<Env> {
       roundIndex: ri,
       totalRounds: s.settings.countryIds.length,
       timerSeconds: s.settings.timerSeconds,
+      roundSeconds: this.roundMs() / 1000,
       endsAt: s.endsAt && s.phase === "question" ? s.endsAt : null,
+      pausedMs: s.phase === "question" ? s.pausedMs ?? null : null,
+      skippedRounds: s.skipped ?? [],
       serverNow: Date.now(),
       country: countryName && s.phase !== "lobby" && s.phase !== "final" ? { name: countryName } : null,
       players,
       heat,
       reveal,
+      report:
+        role === "host" && s.phase === "final" && this.countries
+          ? buildReport(this.countries, Object.values(s.players).map((p) => this.roundEntries(p)))
+          : null,
     };
   }
 
@@ -524,7 +643,20 @@ export class Party extends DurableObject<Env> {
       locked: !!r?.locked,
       last: revealed && r && r.score !== undefined ? { km: r.km!, score: r.score, nearest: r.nearest! } : null,
       rank,
+      recap: s.phase === "final" ? this.recap(p) : null,
     };
+  }
+
+  /** The player's own rounds, up to the last one the class reached. */
+  private recap(p: Player): RecapRound[] {
+    const s = this.state!;
+    return (this.countries ?? []).slice(0, s.roundIndex + 1).map((c, i) => ({
+      round: i + 1,
+      country: c.name,
+      skipped: !!s.skipped?.includes(i),
+      km: p.rounds[i]?.km ?? null,
+      score: p.rounds[i]?.score ?? 0,
+    }));
   }
 
   private sendState(ws: WebSocket): void {

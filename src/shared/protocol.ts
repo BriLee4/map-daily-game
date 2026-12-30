@@ -1,5 +1,6 @@
 // Wire protocol between browsers and the Party Durable Object.
 import type { Position } from "./geo";
+import type { RoundReport } from "./report";
 
 export type Phase = "lobby" | "question" | "heatmap" | "reveal" | "final";
 
@@ -17,6 +18,10 @@ export const LIMITS = {
   maxTimer: 180,
   maxPlayers: 60,
   maxNameLength: 20,
+  /** what one press of the teacher's "add time" button gives */
+  addSeconds: 15,
+  /** a round can't be stretched beyond this in total */
+  maxRoundSeconds: 600,
 } as const;
 
 /** Icons a student can pick when joining; shown on their pin, the leaderboard and the podium. */
@@ -54,8 +59,14 @@ export interface PublicState {
   roundIndex: number; // 0-based; -1 in lobby
   totalRounds: number;
   timerSeconds: number;
-  /** epoch ms when the current question closes (question phase) */
+  /** this round's full length: timerSeconds plus any time the teacher added */
+  roundSeconds: number;
+  /** epoch ms when the current question closes (question phase, null while paused) */
   endsAt: number | null;
+  /** ms left on the stopped clock while the teacher has paused the question, otherwise null */
+  pausedMs: number | null;
+  /** 0-based indexes of rounds the teacher skipped; nobody scores on those */
+  skippedRounds: number[];
   serverNow: number;
   /** only the name is sent before reveal so the answer id is not exposed early */
   country: { name: string } | null;
@@ -70,6 +81,18 @@ export interface PublicState {
     countryId: string;
     results: RoundResult[];
   } | null;
+  /** class results per country, final screen only and only sent to the host */
+  report: RoundReport[] | null;
+}
+
+/** One line of a student's own recap on the final screen. */
+export interface RecapRound {
+  round: number; // 1-based
+  country: string;
+  skipped: boolean;
+  /** null when they didn't guess */
+  km: number | null;
+  score: number;
 }
 
 export interface YouState {
@@ -81,6 +104,8 @@ export interface YouState {
   locked: boolean;
   last: { km: number; score: number; nearest: Position } | null;
   rank: number;
+  /** this student's rounds, sent once the game is over */
+  recap: RecapRound[] | null;
 }
 
 // ---- client -> server ----
@@ -91,6 +116,11 @@ export type ClientMessage =
   // host only
   | { t: "start" }
   | { t: "endRound" }
+  | { t: "pause" }
+  | { t: "resume" }
+  | { t: "addTime" }
+  /** names the round so a late or repeated press can't skip the next one */
+  | { t: "skip"; roundIndex: number }
   | { t: "reveal" }
   | { t: "next" }
   | { t: "kick"; playerId: string }

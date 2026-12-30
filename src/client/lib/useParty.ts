@@ -104,14 +104,22 @@ export function useParty(path: string | null): PartyConn {
   return { status, state, you, needName, error, fatal, clockOffset, send, clearError };
 }
 
+/** The round clock as shown: frozen while the teacher has paused, `total` includes added time. */
+export function useRoundClock(state: PublicState | null, clockOffset: number): { seconds: number; total: number; paused: boolean } {
+  const ticking = useCountdown(state?.endsAt ?? null, clockOffset);
+  const pausedMs = state?.pausedMs ?? null;
+  const paused = pausedMs !== null;
+  return { seconds: paused ? Math.ceil(pausedMs / 1000) : ticking, total: state?.roundSeconds ?? state?.timerSeconds ?? 0, paused };
+}
+
 /** Seconds left on the round clock, ticking locally but anchored to server time. */
 export function useCountdown(endsAt: number | null, clockOffset: number): number {
-  const [now, setNow] = useState(() => Date.now());
+  const [, tick] = useState(0);
   useEffect(() => {
     if (!endsAt) return;
-    const id = setInterval(() => setNow(Date.now()), 200);
+    const id = setInterval(() => tick((n) => n + 1), 200);
     return () => clearInterval(id);
   }, [endsAt]);
   if (!endsAt) return 0;
-  return Math.max(0, Math.ceil((endsAt - (now + clockOffset)) / 1000));
+  return Math.max(0, Math.ceil((endsAt - (Date.now() + clockOffset)) / 1000));
 }

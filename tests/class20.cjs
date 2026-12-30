@@ -33,7 +33,7 @@ function bot(code, i) {
 }
 
 (async () => {
-  const r = await fetch(BASE + "/api/host/games", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ mode: "custom", countryIds: ROUNDS.map((x) => x.id), timerSeconds: 30 }) });
+  const r = await fetch(BASE + "/api/host/games", { method: "POST", headers: { "content-type": "application/json", origin: BASE }, body: JSON.stringify({ mode: "custom", countryIds: ROUNDS.map((x) => x.id), timerSeconds: 30 }) });
   const { code } = await r.json();
   console.log("game", code);
   const browser = await chromium.launch({ args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"] });

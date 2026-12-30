@@ -135,7 +135,7 @@ for (const f of states) {
     type: "Feature",
     properties: {
       id,
-      name: p.name === "Georgia" ? "Georgia (US state)" : p.name,
+      name: ["Georgia", "Washington"].includes(p.name) ? `${p.name} (US state)` : p.name,
       continent: "United States",
       pool: id !== "US-DC",
       lx: r(p.longitude),

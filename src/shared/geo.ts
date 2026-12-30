@@ -35,14 +35,21 @@ function polygons(g: CountryGeometry): Position[][][] {
 }
 
 function inRing(p: Position, ring: Position[]): boolean {
-  let inside = false;
+  // Follow the ring as one unbroken line (its longitudes may run past ±180) and try the point at each turn
+  // of the globe. Wrapping corners around the point instead tears a ring on the far side of the globe.
+  const inside = [false, false, false];
   const [x, y] = p;
-  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
-    const xi = wrapLng(ring[i][0], x), yi = ring[i][1];
-    const xj = wrapLng(ring[j][0], x), yj = ring[j][1];
-    if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
+  let xj = ring[0][0], yj = ring[0][1];
+  for (let i = 1; i < ring.length; i++) {
+    const xi = wrapLng(ring[i][0], xj), yi = ring[i][1];
+    if (yi > y !== yj > y) {
+      const cross = ((xj - xi) * (y - yi)) / (yj - yi) + xi;
+      for (let turn = -1; turn <= 1; turn++) if (x + turn * 360 < cross) inside[turn + 1] = !inside[turn + 1];
+    }
+    xj = xi;
+    yj = yi;
   }
-  return inside;
+  return inside.includes(true);
 }
 
 export function pointInCountry(p: Position, g: CountryGeometry): boolean {
@@ -66,7 +73,7 @@ export function nearestBorderPoint(p: Position, g: CountryGeometry): { point: Po
     for (const ring of poly) {
       for (let i = 0; i < ring.length - 1; i++) {
         const ax = (wrapLng(ring[i][0], p[0]) - p[0]) * cosLat, ay = ring[i][1] - p[1];
-        const bx = (wrapLng(ring[i + 1][0], p[0]) - p[0]) * cosLat, by = ring[i + 1][1] - p[1];
+        const bx = ax + (wrapLng(ring[i + 1][0], ring[i][0]) - ring[i][0]) * cosLat, by = ring[i + 1][1] - p[1];
         const dx = bx - ax, dy = by - ay;
         const len2 = dx * dx + dy * dy;
         let t = len2 === 0 ? 0 : -(ax * dx + ay * dy) / len2;

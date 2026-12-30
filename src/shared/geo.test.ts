@@ -41,3 +41,10 @@ test("antimeridian: Fiji and far-east Russia", () => {
   assert.ok(r.km < 300, `fiji dateline km ${r.km}`);
   assert.ok(pointInCountry([179.5, 66.5], geo("RUS")) || pointInCountry([170, 66], geo("RUS")));
 });
+
+test("a pin on the far side of the globe is never inside", () => {
+  const chad = scoreGuess([-160, 15], geo("TCD")); // near Hawaii
+  assert.ok(chad.km > 10_000 && chad.score < 50, `chad ${chad.km} km, ${chad.score} pts`);
+  const afg = scoreGuess([-109, 42], geo("AFG")); // Wyoming
+  assert.ok(afg.km > 9_000 && afg.score < 100, `afghanistan ${afg.km} km, ${afg.score} pts`);
+});
